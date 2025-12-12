@@ -1,14 +1,66 @@
 [project]
 name = "wavesurfer-jupyter"
 version = "0.1.0"
-description = "Add your description here"
+description = "Interactive audio waveform and spectrogram visualization for Jupyter notebooks"
 readme = "README.md"
 authors = [
     { name = "Ondra Odehnal", email = "OndrejOdehnal42@gmail.com" }
 ]
-requires-python = ">=3.12"
-dependencies = []
+requires-python = ">=3.9"
+license = { text = "MIT" }
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+keywords = ["audio", "visualization", "jupyter", "wavesurfer", "spectrogram", "waveform"]
+dependencies = [
+    "ipython>=7.0.0",
+]
+
+[project.optional-dependencies]
+audio = [
+    "numpy>=1.20.0",
+    "soundfile>=0.10.0",
+]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "ruff>=0.1.0",
+    "scipy>=1.7.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/ondra-odehnal/wavesurfer-jupyter"
+Documentation = "https://github.com/ondra-odehnal/wavesurfer-jupyter#readme"
+Repository = "https://github.com/ondra-odehnal/wavesurfer-jupyter"
+Issues = "https://github.com/ondra-odehnal/wavesurfer-jupyter/issues"
 
 [build-system]
 requires = ["uv_build>=0.9.17,<0.10.0"]
 build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=6.31.0",
+]
