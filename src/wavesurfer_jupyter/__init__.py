@@ -12,6 +12,12 @@ from wavesurfer_jupyter.config import (
     WaveformConfig,
 )
 from wavesurfer_jupyter.parsers import parse_ctm, parse_json_transcript
+from wavesurfer_jupyter.region_utils import (
+    SimpleRegion,
+    normalize_regions,
+    regions_from_audio_array,
+    regions_from_preloaded_data,
+)
 from wavesurfer_jupyter.wavesurfer_wrapper import (
     AudioVisualizer,
     display_audio_array,
@@ -28,6 +34,7 @@ __all__ = [
     # Configuration classes
     "RegionConfig",
     "RegionsPluginConfig",
+    "SimpleRegion",
     "SpectrogramConfig",
     "WaveformConfig",
     # Basic display functions
@@ -39,4 +46,8 @@ __all__ = [
     # Parser functions
     "parse_ctm",
     "parse_json_transcript",
+    # Region utilities
+    "normalize_regions",
+    "regions_from_audio_array",
+    "regions_from_preloaded_data",
 ]

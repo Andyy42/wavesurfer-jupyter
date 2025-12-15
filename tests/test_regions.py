@@ -132,8 +132,8 @@ def sample_json_whisper_format(tmp_path) -> Path:
     json_path = tmp_path / "whisper.json"
     data = {
         "segments": [
-            {"id": 0, "seek": 0, "start": 0.0, "end": 0.5, "text": " hello", "tokens": [50364]},
-            {"id": 1, "seek": 0, "start": 0.5, "end": 1.0, "text": " world", "tokens": [1422]},
+            {"id_": 0, "seek": 0, "start": 0.0, "end": 0.5, "text": " hello", "tokens": [50364]},
+            {"id_": 1, "seek": 0, "start": 0.5, "end": 1.0, "text": " world", "tokens": [1422]},
         ]
     }
     json_path.write_text(json.dumps(data))
@@ -170,7 +170,7 @@ class TestRegionConfig:
         assert region.drag is False
         assert region.resize is False
         assert region.channel_idx is None
-        assert region.id is None
+        assert region.id_ is None
 
     def test_all_parameters(self):
         """Test RegionConfig with all parameters specified."""
@@ -182,7 +182,7 @@ class TestRegionConfig:
             drag=True,
             resize=True,
             channel_idx=1,
-            id="region-1",
+            id_="region-1",
         )
         assert region.start == 0.5
         assert region.end == 1.5
@@ -191,7 +191,7 @@ class TestRegionConfig:
         assert region.drag is True
         assert region.resize is True
         assert region.channel_idx == 1
-        assert region.id == "region-1"
+        assert region.id_ == "region-1"
 
     def test_optional_content(self):
         """Test RegionConfig without content."""
@@ -210,7 +210,7 @@ class TestRegionConfig:
             drag=True,
             resize=True,
             channel_idx=1,
-            id="region-1",
+            id_="region-1",
         )
         js_dict = region.to_js_dict()
 

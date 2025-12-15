@@ -272,7 +272,7 @@ class AudioVisualizer:
         audio_array: "np.ndarray",
         sample_rate: int = 16_000,
         format: str = "wav",
-        regions: Optional[Union[List[RegionConfig], List[dict]]] = None,
+        regions: Optional[Union[List[RegionConfig], List[dict], List[tuple], List]] = None,
     ) -> HTML:
         """Display waveform and spectrogram from raw audio data.
 
@@ -283,9 +283,13 @@ class AudioVisualizer:
                 appropriate integer range for the bit depth.
             sample_rate (int): Sample rate of the audio in Hz. Default: 16000.
             format (str): Audio format for encoding ('wav', 'flac', 'ogg'). Default: 'wav'.
-            regions (List[RegionConfig] or List[dict], optional): List of region annotations to display.
-                Can be RegionConfig objects or dictionaries with keys: 'start', 'end', 'content'.
-                Example: [{'start': 0.5, 'end': 1.2, 'content': 'word'}]. Default: None.
+            regions (list, optional): List of region annotations to display.
+                Supports multiple formats:
+                - List of tuples: [(start, end, id_), ...]
+                - List of SimpleRegion instances
+                - List of RegionConfig instances
+                - List of dicts with 'start', 'end', 'id_' keys
+                Example: [(0.0, 0.5, 'word1'), (0.5, 1.0, 'word2')]. Default: None.
 
         Returns:
             IPython.display.HTML: HTML object for display in Jupyter notebook.
@@ -302,14 +306,26 @@ class AudioVisualizer:
             audio = np.random.randn(16000)  # 1 second of noise
             viz.display_from_array(audio, sample_rate=16000)
 
-        Example with regions::
+        Example with regions (tuple format)::
 
             import numpy as np
 
             audio = np.random.randn(16000)
             regions = [
-                {'start': 0.0, 'end': 0.5, 'content': 'hello'},
-                {'start': 0.5, 'end': 1.0, 'content': 'world'},
+                (0.0, 0.5, 'word1'),
+                (0.5, 1.0, 'word2'),
+            ]
+            viz = AudioVisualizer()
+            viz.display_from_array(audio, sample_rate=16000, regions=regions)
+        
+        Example with regions (dict format)::
+
+            import numpy as np
+
+            audio = np.random.randn(16000)
+            regions = [
+                {'start': 0.0, 'end': 0.5, 'id_': 'word1', 'content': 'hello'},
+                {'start': 0.5, 'end': 1.0, 'id_': 'word2', 'content': 'world'},
             ]
             viz = AudioVisualizer()
             viz.display_from_array(audio, sample_rate=16000, regions=regions)
@@ -343,18 +359,14 @@ class AudioVisualizer:
 
         # Handle regions parameter
         if regions is not None:
+            # Import normalize_regions here to avoid circular imports
+            from wavesurfer_jupyter.region_utils import normalize_regions
+            
             # Store original regions config
             original_regions = self.regions_config.regions if self.regions_config else None
 
-            # Convert regions to RegionConfig if they're dicts
-            region_configs = []
-            for r in regions:
-                if isinstance(r, dict):
-                    region_configs.append(RegionConfig(**r))
-                elif isinstance(r, RegionConfig):
-                    region_configs.append(r)
-                else:
-                    raise TypeError(f"Region must be RegionConfig or dict, got {type(r)}")
+            # Normalize regions to RegionConfig objects
+            region_configs = normalize_regions(regions, validate=True)
 
             # Temporarily update regions config
             if self.regions_config is None:
@@ -400,7 +412,7 @@ class AudioVisualizer:
                     drag=region.drag,
                     resize=region.resize,
                     channel_idx=region.channel_idx,
-                    id=region.id,
+                    id_=region.id_,
                 )
                 colored_regions.append(colored_region)
             else:

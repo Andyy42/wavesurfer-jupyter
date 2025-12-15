@@ -135,7 +135,7 @@ class RegionConfig:
         resize (bool): Whether the region can be resized. Default: False.
         channel_idx (int, optional): Audio channel index for multi-channel audio.
             If None, region spans all channels. Default: None.
-        id (str, optional): Unique identifier for the region. If None, one will be auto-generated.
+        id_ (str, optional): Unique identifier for the region. If None, one will be auto-generated.
             Default: None.
         text_color (str, optional): Color for the region text label (CSS color).
             Default: 'white'.
@@ -156,7 +156,7 @@ class RegionConfig:
     drag: bool = False
     resize: bool = False
     channel_idx: Optional[int] = None
-    id: Optional[str] = None
+    id_: Optional[str] = None
     text_color: str = 'white'
     font_size: Optional[str] = None
     font_family: Optional[str] = None
