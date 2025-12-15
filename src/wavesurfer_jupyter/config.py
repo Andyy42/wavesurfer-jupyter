@@ -1,7 +1,69 @@
 """Configuration dataclasses for WaveSurfer visualization."""
 
-from dataclasses import dataclass, asdict
-from typing import Dict, List, Literal, Optional
+from dataclasses import asdict, dataclass
+from typing import Literal, Optional
+
+
+def _snake_to_camel_case(snake_str: str) -> str:
+    """Convert snake_case string to camelCase.
+
+    Args:
+        snake_str: String in snake_case format.
+
+    Returns:
+        String in camelCase format.
+
+    Example:
+        >>> _snake_to_camel_case('hello_world')
+        'helloWorld'
+        >>> _snake_to_camel_case('max_canvas_width')
+        'maxCanvasWidth'
+    """
+    components = snake_str.split('_')
+    return components[0] + ''.join(word.capitalize() for word in components[1:])
+
+
+def _config_to_js_dict(
+    config_dict: dict,
+    skip_keys: set[str] | None = None,
+    skip_none: bool = False,
+    skip_false: bool = False,
+    custom_mappings: dict[str, str] | None = None,
+) -> dict:
+    """Convert configuration dictionary to JavaScript-friendly format.
+
+    Args:
+        config_dict: Dictionary from asdict(dataclass).
+        skip_keys: Set of keys to skip. Default: None.
+        skip_none: Skip None values. Default: False.
+        skip_false: Skip False boolean values. Default: False.
+        custom_mappings: Custom key name mappings. Default: None.
+
+    Returns:
+        Dictionary with camelCase keys for JavaScript.
+    """
+    skip_keys = skip_keys or set()
+    custom_mappings = custom_mappings or {}
+    js_dict = {}
+
+    for key, value in config_dict.items():
+        # Skip specified keys
+        if key in skip_keys:
+            continue
+
+        # Skip None values if requested
+        if skip_none and value is None:
+            continue
+
+        # Skip False booleans if requested
+        if skip_false and value is False:
+            continue
+
+        # Use custom mapping if provided, otherwise convert to camelCase
+        js_key = custom_mappings.get(key, _snake_to_camel_case(key))
+        js_dict[js_key] = value
+
+    return js_dict
 
 
 @dataclass
@@ -51,22 +113,13 @@ class SpectrogramConfig:
     range_db: int = 80
     max_canvas_width: int = 30000
 
-    def to_js_dict(self) -> Dict:
+    def to_js_dict(self) -> dict:
         """Convert to JavaScript-friendly dictionary with camelCase keys.
 
         Returns:
             dict: Configuration dictionary with camelCase keys for JavaScript.
         """
-        config_dict = {}
-        for key, value in asdict(self).items():
-            # Convert snake_case to camelCase for JavaScript
-            js_key = ''.join(
-                word.capitalize() if i > 0 else word
-                for i, word in enumerate(key.split('_'))
-            )
-            config_dict[js_key] = value
-
-        return config_dict
+        return _config_to_js_dict(asdict(self))
 
 
 @dataclass
@@ -108,26 +161,16 @@ class WaveformConfig:
     auto_scroll: bool = True
     zoom_level: Optional[int] = None
 
-    def to_js_dict(self) -> Dict:
+    def to_js_dict(self) -> dict:
         """Convert dataclass to JavaScript object notation.
 
         Returns:
             dict: Configuration dictionary with camelCase keys for JavaScript.
         """
-        config_dict = {}
-        for key, value in asdict(self).items():
-            # Skip scrollable-specific config that's handled separately
-            if key in ('scrollable', 'zoom_level'):
-                continue
-            
-            # Convert snake_case to camelCase for JavaScript
-            js_key = ''.join(
-                word.capitalize() if i > 0 else word
-                for i, word in enumerate(key.split('_'))
-            )
-            config_dict[js_key] = value
-
-        return config_dict
+        return _config_to_js_dict(
+            asdict(self),
+            skip_keys={'scrollable', 'zoom_level'}
+        )
 
 
 @dataclass
@@ -168,22 +211,13 @@ class TimelineConfig:
     font_size: str = '10px'
     notch_percent_height: int = 50
 
-    def to_js_dict(self) -> Dict:
+    def to_js_dict(self) -> dict:
         """Convert to JavaScript-friendly dictionary with camelCase keys.
 
         Returns:
             dict: Configuration dictionary with camelCase keys for JavaScript.
         """
-        config_dict = {}
-        for key, value in asdict(self).items():
-            # Convert snake_case to camelCase for JavaScript
-            js_key = ''.join(
-                word.capitalize() if i > 0 else word
-                for i, word in enumerate(key.split('_'))
-            )
-            config_dict[js_key] = value
-
-        return config_dict
+        return _config_to_js_dict(asdict(self))
 
 
 @dataclass
@@ -210,22 +244,13 @@ class HoverConfig:
     line_color: str = '#00f'
     line_width: int = 1
 
-    def to_js_dict(self) -> Dict:
+    def to_js_dict(self) -> dict:
         """Convert to JavaScript-friendly dictionary with camelCase keys.
 
         Returns:
             dict: Configuration dictionary with camelCase keys for JavaScript.
         """
-        config_dict = {}
-        for key, value in asdict(self).items():
-            # Convert snake_case to camelCase for JavaScript
-            js_key = ''.join(
-                word.capitalize() if i > 0 else word
-                for i, word in enumerate(key.split('_'))
-            )
-            config_dict[js_key] = value
-
-        return config_dict
+        return _config_to_js_dict(asdict(self))
 
 
 @dataclass
@@ -272,30 +297,18 @@ class RegionConfig:
     font_size: Optional[str] = None
     font_family: Optional[str] = None
 
-    def to_js_dict(self) -> Dict:
+    def to_js_dict(self) -> dict:
         """Convert to JavaScript-friendly dictionary with camelCase keys.
 
         Returns:
             dict: Configuration dictionary with camelCase keys for JavaScript.
                 None values are excluded from the output.
         """
-        config_dict = {}
-        for key, value in asdict(self).items():
-            # Skip None values - let WaveSurfer.js use its defaults
-            if value is None:
-                continue
-
-            # Convert snake_case to camelCase for JavaScript
-            if key == 'channel_idx':
-                js_key = 'channelIdx'
-            else:
-                js_key = ''.join(
-                    word.capitalize() if i > 0 else word
-                    for i, word in enumerate(key.split('_'))
-                )
-            config_dict[js_key] = value
-
-        return config_dict
+        return _config_to_js_dict(
+            asdict(self),
+            skip_none=True,
+            custom_mappings={'channel_idx': 'channelIdx'}
+        )
 
 
 @dataclass
@@ -317,13 +330,13 @@ class RegionsPluginConfig:
         https://wavesurfer.xyz/docs/types/plugins_regions.RegionsPluginOptions
     """
 
-    regions: Optional[List[RegionConfig]] = None
+    regions: Optional[list[RegionConfig]] = None
     min_length: Optional[float] = None
     max_length: Optional[float] = None
     drag_selection: bool = False
     enable_region_replay: bool = True
 
-    def to_js_dict(self) -> Dict:
+    def to_js_dict(self) -> dict:
         """Convert to JavaScript-friendly dictionary with camelCase keys.
 
         Returns:
@@ -331,22 +344,9 @@ class RegionsPluginConfig:
                 Regions are converted to their dictionary representation.
                 None values and False booleans are excluded.
         """
-        config_dict = {}
-        for key, value in asdict(self).items():
-            # Skip None values and False booleans (use WaveSurfer.js defaults)
-            if value is None or value is False:
-                continue
-
-            # Convert snake_case to camelCase for JavaScript
-            js_key = ''.join(
-                word.capitalize() if i > 0 else word
-                for i, word in enumerate(key.split('_'))
-            )
-
-            # Don't include regions in the plugin config - they're added separately
-            if key == 'regions':
-                continue
-
-            config_dict[js_key] = value
-
-        return config_dict
+        return _config_to_js_dict(
+            asdict(self),
+            skip_keys={'regions'},
+            skip_none=True,
+            skip_false=True
+        )

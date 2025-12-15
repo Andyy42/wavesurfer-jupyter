@@ -30,12 +30,11 @@ Example::
 
 import base64
 import dataclasses
-import html
 import io
 import json
 import uuid
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import TYPE_CHECKING, Any, Optional, TypeVar, Union
 
 from IPython.display import HTML, display
 
@@ -49,24 +48,30 @@ from wavesurfer_jupyter.config import (
 )
 
 try:
-    import numpy as np
+    import numpy as np  # type: ignore[import-not-found]
 
     NUMPY_AVAILABLE = True
 except ImportError:
     NUMPY_AVAILABLE = False
+    if TYPE_CHECKING:
+        import numpy as np  # type: ignore[import-not-found]
 
 try:
-    import soundfile as sf
+    import soundfile as sf  # type: ignore[import-not-found]
 
     SOUNDFILE_AVAILABLE = True
 except ImportError:
     SOUNDFILE_AVAILABLE = False
+    if TYPE_CHECKING:
+        import soundfile as sf  # type: ignore[import-not-found]
+
+T = TypeVar('T')
 
 
 # Source - https://stackoverflow.com/a
 # Posted by gatopeich, modified by community. See post 'Timeline' for change history
 # Retrieved 2025-12-12, License - CC BY-SA 4.0
-def _dataclass_from_dict(klass, d):
+def _dataclass_from_dict(klass: type[T], d: Any) -> T:
     """Convert dictionary to dataclass instance recursively.
 
     Args:
@@ -79,30 +84,31 @@ def _dataclass_from_dict(klass, d):
     if isinstance(d, list):
         # Handle List[SomeType] by extracting the inner type
         if hasattr(klass, '__args__'):
-            (inner,) = klass.__args__
-            return [_dataclass_from_dict(inner, i) for i in d]
+            (inner,) = klass.__args__  # type: ignore[attr-defined]
+            return [_dataclass_from_dict(inner, i) for i in d]  # type: ignore[return-value]
         else:
-            return d
+            return d  # type: ignore[return-value]
 
     try:
-        fieldtypes = {f.name: f.type for f in dataclasses.fields(klass)}
-        converted = {}
+        fieldtypes = {f.name: f.type for f in dataclasses.fields(klass)}  # type: ignore[arg-type]
+        converted: dict[str, Any] = {}
         for field_name in d:
             if field_name in fieldtypes:
                 field_type = fieldtypes[field_name]
                 # Handle Optional[List[Type]]
                 if hasattr(field_type, '__origin__'):
-                    if field_type.__origin__ is Union:
+                    if field_type.__origin__ is Union:  # type: ignore[attr-defined]
                         # Optional[X] is Union[X, None], get the non-None type
-                        inner_types = [t for t in field_type.__args__ if t is not type(None)]
+                        none_type = type(None)
+                        inner_types = [t for t in field_type.__args__ if t is not none_type]  # type: ignore[attr-defined]
                         if inner_types:
                             field_type = inner_types[0]
-                converted[field_name] = _dataclass_from_dict(field_type, d[field_name])
+                converted[field_name] = _dataclass_from_dict(field_type, d[field_name])  # type: ignore[arg-type]
             else:
                 converted[field_name] = d[field_name]
-        return klass(**converted)
+        return klass(**converted)  # type: ignore[return-value]
     except (TypeError, AttributeError, KeyError):
-        return d  # Not a dataclass field
+        return d  # type: ignore[return-value]  # Not a dataclass field
 
 
 class AudioVisualizer:
@@ -151,11 +157,45 @@ class AudioVisualizer:
         "rgba(123, 104, 238, 0.3)",    # Medium Slate Blue
     ]
 
+    @staticmethod
+    def _init_config(
+        config: Union[T, dict, list, None],
+        config_class: type[T],
+        allow_list: bool = False
+    ) -> T:
+        """Initialize a configuration object from various input types.
+
+        Args:
+            config: Configuration input (None, config_class instance, dict, or list).
+            config_class: The configuration class to instantiate.
+            allow_list: Whether to allow list input (for regions). Default: False.
+
+        Returns:
+            Instance of config_class.
+
+        Raises:
+            TypeError: If config type is invalid.
+        """
+        if config is None:
+            return config_class()
+        if isinstance(config, config_class):
+            return config
+        if isinstance(config, dict):
+            return _dataclass_from_dict(config_class, config)
+        if allow_list and isinstance(config, list):
+            return RegionsPluginConfig(regions=config)  # type: ignore[return-value]
+
+        config_name = config_class.__name__
+        valid_types = f"{config_name} instance or dict"
+        if allow_list:
+            valid_types += f" or list of {RegionConfig.__name__}"
+        raise TypeError(f"{config_name.replace('Config', '').lower()}_config must be {valid_types}")
+
     def __init__(
         self,
         spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
         waveform_config: Optional[Union[WaveformConfig, dict]] = None,
-        regions_config: Optional[Union[RegionsPluginConfig, dict, List[RegionConfig]]] = None,
+        regions_config: Optional[Union[RegionsPluginConfig, dict, list[RegionConfig]]] = None,
         timeline_config: Optional[Union[TimelineConfig, dict]] = None,
         hover_config: Optional[Union[HoverConfig, dict]] = None,
     ):
@@ -199,61 +239,11 @@ class AudioVisualizer:
             ]
             viz = AudioVisualizer(regions_config=regions)
         """
-        # Initialize spectrogram config
-        if spectrogram_config is None:
-            self.spectrogram_config = SpectrogramConfig()
-        elif isinstance(spectrogram_config, SpectrogramConfig):
-            self.spectrogram_config = spectrogram_config
-        elif isinstance(spectrogram_config, dict):
-            # Convert dict keys from camelCase or snake_case to snake_case
-            self.spectrogram_config: SpectrogramConfig = _dataclass_from_dict(SpectrogramConfig, spectrogram_config)
-        else:
-            raise TypeError("spectrogram_config must be SpectrogramConfig instance or dict")
-
-        # Initialize waveform config
-        if waveform_config is None:
-            self.waveform_config = WaveformConfig()
-        elif isinstance(waveform_config, WaveformConfig):
-            self.waveform_config = waveform_config
-        elif isinstance(waveform_config, dict):
-            self.waveform_config: WaveformConfig = _dataclass_from_dict(WaveformConfig, waveform_config)
-        else:
-            raise TypeError("waveform_config must be WaveformConfig instance or dict")
-
-        # Initialize regions config
-        if regions_config is None:
-            self.regions_config = RegionsPluginConfig()
-        elif isinstance(regions_config, RegionsPluginConfig):
-            self.regions_config = regions_config
-        elif isinstance(regions_config, list):
-            # Shorthand: list of RegionConfig objects
-            self.regions_config = RegionsPluginConfig(regions=regions_config)
-        elif isinstance(regions_config, dict):
-            self.regions_config: RegionsPluginConfig = _dataclass_from_dict(RegionsPluginConfig, regions_config)
-        else:
-            raise TypeError("regions_config must be RegionsPluginConfig instance, dict, or list of RegionConfig")
-
-        # Initialize timeline config
-        if timeline_config is None:
-            # Default to None unless scrollable is enabled, but we always want a valid object
-            # if we are going to use it. For now, create a default one.
-            self.timeline_config = TimelineConfig()
-        elif isinstance(timeline_config, TimelineConfig):
-            self.timeline_config = timeline_config
-        elif isinstance(timeline_config, dict):
-            self.timeline_config: TimelineConfig = _dataclass_from_dict(TimelineConfig, timeline_config)
-        else:
-            raise TypeError("timeline_config must be TimelineConfig instance or dict")
-
-        # Initialize hover config
-        if hover_config is None:
-            self.hover_config = HoverConfig()
-        elif isinstance(hover_config, HoverConfig):
-            self.hover_config = hover_config
-        elif isinstance(hover_config, dict):
-            self.hover_config: HoverConfig = _dataclass_from_dict(HoverConfig, hover_config)
-        else:
-            raise TypeError("hover_config must be HoverConfig instance or dict")
+        self.spectrogram_config = self._init_config(spectrogram_config, SpectrogramConfig)
+        self.waveform_config = self._init_config(waveform_config, WaveformConfig)
+        self.regions_config = self._init_config(regions_config, RegionsPluginConfig, allow_list=True)
+        self.timeline_config = self._init_config(timeline_config, TimelineConfig)
+        self.hover_config = self._init_config(hover_config, HoverConfig)
 
     def display_from_file(self, audio_path: Union[str, Path]) -> HTML:
         """Display waveform and spectrogram from an audio file.
@@ -300,7 +290,7 @@ class AudioVisualizer:
         audio_array: "np.ndarray",
         sample_rate: int = 16_000,
         format: str = "wav",
-        regions: Optional[Union[List[RegionConfig], List[dict], List[tuple], List]] = None,
+        regions: Optional[Union[list[RegionConfig], list[dict], list[tuple], list]] = None,
     ) -> HTML:
         """Display waveform and spectrogram from raw audio data.
 
@@ -418,7 +408,7 @@ class AudioVisualizer:
         suffix = audio_path.suffix.lower()
         return self._MIME_TYPES.get(suffix, "audio/mpeg")
 
-    def _assign_region_colors(self, regions: List[RegionConfig]) -> List[RegionConfig]:
+    def _assign_region_colors(self, regions: list[RegionConfig]) -> list[RegionConfig]:
         """Auto-assign colors to regions that don't have one.
 
         Args:
@@ -529,6 +519,7 @@ class AudioVisualizer:
 
         if has_regions:
             # Auto-assign colors to regions without colors
+            assert self.regions_config.regions is not None  # Checked in has_regions condition
             colored_regions = self._assign_region_colors(self.regions_config.regions)
 
             # Convert regions to JS array
@@ -546,8 +537,15 @@ class AudioVisualizer:
 
         enable_replay = self.regions_config.enable_region_replay
         if has_regions:
-            regions_import = "import Regions from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/regions.esm.js';"
-            regions_plugin_init = f"const regionsPlugin = ws.registerPlugin(Regions.create({regions_plugin_config_js}));"
+            cdn_url = (
+                "https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/"
+                "plugins/regions.esm.js"
+            )
+            regions_import = f"import Regions from '{cdn_url}';"
+            regions_plugin_init = (
+                f"const regionsPlugin = ws.registerPlugin("
+                f"Regions.create({regions_plugin_config_js}));"
+            )
 
             # Build region replay handler with checkbox control
             region_replay_handler = ""
@@ -657,7 +655,6 @@ class AudioVisualizer:
             """
 
         # Build timeline components if scrollable
-        timeline_html = ""
         timeline_import = ""
         timeline_init = ""
         timeline_plugin_url = "https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/timeline.esm.js"
@@ -701,15 +698,23 @@ class AudioVisualizer:
         
         if is_scrollable:
             min_zoom = self.waveform_config.min_px_per_sec
-            max_zoom = 1000 # Reasonable max
-            
+            max_zoom = 1000  # Reasonable max
+
             # Ensure current_zoom is valid for the slider
-            if current_zoom and current_zoom < min_zoom: current_zoom = min_zoom
-            
+            if current_zoom and current_zoom < min_zoom:
+                current_zoom = min_zoom
+
+            label_style = (
+                "margin-left: 15px; display: flex; align-items: center; "
+                "gap: 5px; font-family: sans-serif; font-size: 14px;"
+            )
+            input_style = "width: 100px;"
             zoom_control_html = f"""
-            <label style="margin-left: 15px; display: flex; align-items: center; gap: 5px; font-family: sans-serif; font-size: 14px;">
+            <label style="{label_style}">
                 Zoom:
-                <input type="range" id="zoom-{viz_id}" min="{min_zoom}" max="{max_zoom}" value="{current_zoom}" style="width: 100px;">
+                <input type="range" id="zoom-{viz_id}" min="{min_zoom}"
+                       max="{max_zoom}" value="{current_zoom}"
+                       style="{input_style}">
             </label>
             """
             
@@ -726,17 +731,31 @@ class AudioVisualizer:
             }});
             """
 
+        controls_style = (
+            "margin-bottom: 10px; display: flex; align-items: center; "
+            "flex-wrap: wrap;"
+        )
+        button_style = (
+            "padding: 8px 16px; cursor: pointer; "
+            "border: 1px solid #ccc; border-radius: 4px; background: #f5f5f5;"
+        )
+        time_style = "margin-left: 10px; font-family: monospace;"
+        viz_style = (
+            "width: 100%; border: 1px solid #ddd; "
+            "border-radius: 4px; background-color: transparent;"
+        )
+
         html_content = f'''
-        <div style="margin-bottom: 10px; display: flex; align-items: center; flex-wrap: wrap;">
-            <button id="play-{viz_id}" style="padding: 8px 16px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px; background: #f5f5f5;">
+        <div style="{controls_style}">
+            <button id="play-{viz_id}" style="{button_style}">
                 ▶ Play
             </button>
-            <span id="time-{viz_id}" style="margin-left: 10px; font-family: monospace;">0:00 / 0:00</span>
+            <span id="time-{viz_id}" style="{time_style}">0:00 / 0:00</span>
             {replay_checkbox_html}
             {zoom_control_html}
         </div>
 
-        <div id="{viz_id}" style="width: 100%; border: 1px solid #ddd; border-radius: 4px; background-color: transparent;"></div>
+        <div id="{viz_id}" style="{viz_style}"></div>
 
         <script type="module">
             import WaveSurfer from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/wavesurfer.esm.js';
@@ -840,7 +859,7 @@ def display_audio_file(
     audio_path: Union[str, Path],
     spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
     waveform_config: Optional[Union[WaveformConfig, dict]] = None,
-    regions_config: Optional[Union[RegionsPluginConfig, dict, List[RegionConfig]]] = None,
+    regions_config: Optional[Union[RegionsPluginConfig, dict, list[RegionConfig]]] = None,
 ) -> HTML:
     """Display audio file with waveform and spectrogram.
 
@@ -881,7 +900,7 @@ def display_audio_array(
     format: str = "wav",
     spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
     waveform_config: Optional[Union[WaveformConfig, dict]] = None,
-    regions_config: Optional[Union[RegionsPluginConfig, dict, List[RegionConfig]]] = None,
+    regions_config: Optional[Union[RegionsPluginConfig, dict, list[RegionConfig]]] = None,
 ) -> HTML:
     """Display audio array with waveform and spectrogram.
 

@@ -1,6 +1,5 @@
 """Tests for configuration dataclasses."""
 
-import pytest
 
 from wavesurfer_jupyter import (
     RegionConfig,
@@ -237,13 +236,16 @@ class TestTimelineConfig:
         config = TimelineConfig()
 
         assert config.height == 20
+        assert config.time_interval == 1
+        assert config.primary_label_interval == 5
+        assert config.secondary_label_interval == 1
         assert config.primary_color == 'rgba(0, 0, 0, 0.5)'
         assert config.secondary_color == 'rgba(0, 0, 0, 0.25)'
         assert config.primary_font_color == 'rgba(0, 0, 0, 0.8)'
         assert config.secondary_font_color == 'rgba(0, 0, 0, 0.6)'
         assert config.font_family == 'Arial'
         assert config.font_size == '10px'
-        assert config.notch_percent_height == 90
+        assert config.notch_percent_height == 50
 
     def test_custom_values(self):
         """Test TimelineConfig with custom values."""

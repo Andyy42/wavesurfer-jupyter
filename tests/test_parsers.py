@@ -1,12 +1,10 @@
 """Tests for CTM and JSON transcript parsers."""
 
 import json
-from pathlib import Path
 
 import pytest
 
 from wavesurfer_jupyter.parsers import parse_ctm, parse_json_transcript
-
 
 # ============================================================================
 # Test CTM Parser

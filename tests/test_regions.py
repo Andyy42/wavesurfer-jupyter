@@ -15,7 +15,6 @@ from wavesurfer_jupyter import (
 )
 from wavesurfer_jupyter.parsers import parse_ctm
 
-
 # ============================================================================
 # Test AudioVisualizer Integration with Regions
 # ============================================================================
@@ -204,9 +203,13 @@ class TestDisplayAudioWithJSON:
         output_file = output_dir / "test_display_audio_with_json_simple.html"
         output_file.write_text(html_result.data)
 
-    def test_display_audio_with_json_segments_wrapper(self, sample_audio_file, sample_json_segments_wrapper, output_dir):
+    def test_display_audio_with_json_segments_wrapper(
+        self, sample_audio_file, sample_json_segments_wrapper, output_dir
+    ):
         """Test display_audio_with_json with segments wrapper."""
-        html_result = display_audio_with_json(sample_audio_file, sample_json_segments_wrapper)
+        html_result = display_audio_with_json(
+            sample_audio_file, sample_json_segments_wrapper
+        )
 
         assert html_result is not None
         assert "WaveSurfer" in html_result.data

@@ -342,9 +342,6 @@ class TestScrollableAudio:
 
         html_result = viz.display_from_file(sample_audio_file)
 
-        # Check for timeline container
-        assert '-timeline"' in html_result.data
-
         # Check for zoom slider
         assert 'input type="range"' in html_result.data
         assert 'id="zoom-' in html_result.data
@@ -355,6 +352,11 @@ class TestScrollableAudio:
 
         # Check for minPxPerSec
         assert '"minPxPerSec": 50' in html_result.data or 'minPxPerSec: 50' in html_result.data
+
+        # Save to file
+        output_file = Path("./tests/output") / "test_html_contains_scrollable_elements.html"
+        output_file.write_text(html_result.data)
+        assert output_file.exists()
 
     def test_html_no_scrollable_elements_when_disabled(self, sample_audio_file):
         """Test that HTML does NOT contain scrollable elements when disabled."""

@@ -1,7 +1,6 @@
 """Pytest configuration and shared fixtures."""
 
 import json
-import tempfile
 from pathlib import Path
 
 import numpy as np

@@ -20,7 +20,6 @@ from wavesurfer_jupyter.region_utils import (
     validate_region_id,
 )
 
-
 # ============================================================================
 # Test SimpleRegion Dataclass
 # ============================================================================
@@ -510,6 +509,7 @@ class TestRegionUtilsIntegration:
         pytest.importorskip("soundfile")
         
         import numpy as np
+
         from wavesurfer_jupyter import AudioVisualizer
 
         audio = np.random.randn(16000)
@@ -527,6 +527,7 @@ class TestRegionUtilsIntegration:
         pytest.importorskip("soundfile")
         
         import numpy as np
+
         from wavesurfer_jupyter import AudioVisualizer
 
         audio = np.random.randn(16000)
@@ -546,6 +547,7 @@ class TestRegionUtilsIntegration:
         pytest.importorskip("soundfile")
         
         import numpy as np
+
         from wavesurfer_jupyter import AudioVisualizer
 
         audio = np.random.randn(16000)

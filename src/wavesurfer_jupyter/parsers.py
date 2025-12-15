@@ -54,7 +54,7 @@ def parse_ctm(
     regions = []
 
     try:
-        with open(ctm_path, 'r', encoding='utf-8') as f:
+        with open(ctm_path, encoding='utf-8') as f:
             for line_num, line in enumerate(f, start=1):
                 # Skip comments and empty lines
                 line = line.strip()
@@ -106,7 +106,7 @@ def parse_ctm(
                 )
                 regions.append(region)
 
-    except (ValueError, IOError) as e:
+    except (OSError, ValueError) as e:
         raise ValueError(f"Error parsing CTM file: {e}")
 
     return regions
@@ -178,7 +178,7 @@ def parse_json_transcript(
             raise FileNotFoundError(f"JSON file not found: {json_path}")
 
         try:
-            with open(json_path, 'r', encoding='utf-8') as f:
+            with open(json_path, encoding='utf-8') as f:
                 data = json.load(f)
         except json.JSONDecodeError as e:
             raise ValueError(f"Invalid JSON file: {e}")

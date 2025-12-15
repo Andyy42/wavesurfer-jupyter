@@ -14,7 +14,7 @@ time-aligned segments with identifiers (e.g., word IDs, segment IDs).
 """
 
 from dataclasses import dataclass
-from typing import Any, List, Tuple, Union
+from typing import Any, Union
 
 from wavesurfer_jupyter.config import RegionConfig
 
@@ -92,13 +92,13 @@ def validate_region_id(id_: Any) -> str:
 
 def normalize_regions(
     regions: Union[
-        List[Tuple[float, float, str]],
-        List[SimpleRegion],
-        List[RegionConfig],
-        List[dict],
+        list[tuple[float, float, str]],
+        list[SimpleRegion],
+        list[RegionConfig],
+        list[dict],
     ],
     validate: bool = True,
-) -> List[RegionConfig]:
+) -> list[RegionConfig]:
     """Convert various region formats to unified RegionConfig representation.
     
     This function accepts regions in multiple formats and converts them to
@@ -198,9 +198,9 @@ def normalize_regions(
             
             # Case 3: SimpleRegion or any object with start, end, id_ attributes
             elif hasattr(region, 'start') and hasattr(region, 'end') and hasattr(region, 'id_'):
-                start = float(region.start)
-                end = float(region.end)
-                id_str = validate_region_id(region.id_) if validate else str(region.id_)
+                start = float(region.start)  # type: ignore[attr-defined]
+                end = float(region.end)  # type: ignore[attr-defined]
+                id_str = validate_region_id(region.id_) if validate else str(region.id_)  # type: ignore[attr-defined]
                 
                 if validate:
                     validate_region_boundaries(start, end, id_str)
@@ -268,13 +268,13 @@ def normalize_regions(
 
 def regions_from_audio_array(
     regions: Union[
-        List[Tuple[float, float, str]],
-        List[SimpleRegion],
-        List[RegionConfig],
-        List[dict],
+        list[tuple[float, float, str]],
+        list[SimpleRegion],
+        list[RegionConfig],
+        list[dict],
     ],
     validate: bool = True,
-) -> List[RegionConfig]:
+) -> list[RegionConfig]:
     """Convert regions for audio array visualization.
     
     This is a convenience wrapper around normalize_regions() specifically
@@ -310,9 +310,9 @@ def regions_from_audio_array(
 
 
 def regions_from_preloaded_data(
-    data: Union[List[dict], dict],
+    data: Union[list[dict], dict],
     validate: bool = True,
-) -> List[RegionConfig]:
+) -> list[RegionConfig]:
     """Convert preloaded CTM or JSON data to regions.
     
     This function handles preloaded transcript data (already parsed from files)
