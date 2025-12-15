@@ -10,6 +10,9 @@ WaveSurfer Jupyter provides an easy-to-use interface for visualizing audio files
 
 - **Interactive Waveforms**: Display audio with playback controls
 - **Spectrograms**: Visualize frequency content over time
+- **Regions Support**: Annotate and visualize time-based regions (words, segments, etc.)
+- **Scrollable Waveforms**: Navigate long audio files with zoom and scroll
+- **Timeline Plugin**: Display time markers for easy navigation
 - **Multiple Formats**: Support for WAV, MP3, OGG, FLAC, and M4A
 - **NumPy Integration**: Visualize audio arrays directly
 - **Customizable**: Full control over waveform and spectrogram appearance
@@ -102,6 +105,72 @@ viz = AudioVisualizer(
 viz.display_from_file('audio.wav')
 ```
 
+### Regions and Annotations
+
+Display time-aligned annotations such as transcripts or segments:
+
+```python
+from wavesurfer_jupyter import AudioVisualizer, RegionConfig
+
+# Define regions
+regions = [
+    RegionConfig(start=0.5, end=1.2, content="hello", color="rgba(100, 149, 237, 0.3)"),
+    RegionConfig(start=1.5, end=2.0, content="world", color="rgba(147, 112, 219, 0.3)"),
+]
+
+viz = AudioVisualizer(regions_config=regions)
+viz.display_from_file('audio.wav')
+```
+
+### Working with CTM Files (Speech Recognition)
+
+Parse and display CTM (Conversation Time Mark) format transcripts:
+
+```python
+from wavesurfer_jupyter import display_audio_with_ctm
+
+# Display audio with CTM transcript
+display_audio_with_ctm('audio.wav', 'transcript.ctm')
+```
+
+CTM format:
+```
+<utterance-id> <channel> <start-time> <duration> <word> [confidence]
+```
+
+### Working with JSON Transcripts
+
+Parse and display JSON format transcripts:
+
+```python
+from wavesurfer_jupyter import display_audio_with_json
+
+# Display audio with JSON transcript
+display_audio_with_json('audio.wav', 'transcript.json')
+```
+
+Supported JSON formats:
+- Simple array: `[{"start": 0.5, "end": 1.2, "text": "word"}, ...]`
+- Whisper format: `{"segments": [{"start": ..., "end": ..., "text": ...}]}`
+- Custom key names (configurable)
+
+### Scrollable Waveforms
+
+Enable scrolling and zooming for long audio files:
+
+```python
+from wavesurfer_jupyter import AudioVisualizer, WaveformConfig
+
+wave_config = WaveformConfig(
+    scrollable=True,
+    min_px_per_sec=50,
+    zoom_level=100  # Initial zoom level
+)
+
+viz = AudioVisualizer(waveform_config=wave_config)
+viz.display_from_file('long_audio.wav')
+```
+
 ## Configuration Options
 
 ### SpectrogramConfig
@@ -128,19 +197,66 @@ viz.display_from_file('audio.wav')
 | `bar_gap` | int | 1 | Gap between bars in pixels |
 | `normalize` | bool | True | Normalize waveform amplitude |
 | `responsive` | bool | True | Responsive to container width |
+| `scrollable` | bool | False | Enable scrollable mode for long audio |
+| `min_px_per_sec` | int | 50 | Minimum pixels per second (scrollable mode) |
+| `zoom_level` | int | None | Initial zoom level (scrollable mode) |
+
+### RegionConfig
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `start` | float | Required | Start time in seconds |
+| `end` | float | Required | End time in seconds |
+| `content` | str | None | Text label for the region |
+| `color` | str | None | Background color (auto-assigned if None) |
+| `drag` | bool | False | Allow dragging the region |
+| `resize` | bool | False | Allow resizing the region |
+| `id_` | str | None | Unique identifier (auto-generated if None) |
 
 ### RegionsPluginConfig
 
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `regions` | list | None | List of RegionConfig objects |
+| `min_length` | float | None | Minimum region length in seconds |
+| `max_length` | float | None | Maximum region length in seconds |
+| `drag_selection` | bool | False | Enable creating regions by dragging |
+| `enable_region_replay` | bool | True | Add replay controls for regions |
 
-#### CTM file format
+### TimelineConfig
 
-CTM format:
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `height` | int | 20 | Height in pixels |
+| `time_interval` | float | 1 | Interval between ticks in seconds |
+| `primary_label_interval` | float | 5 | Interval for major labels in seconds |
+| `secondary_label_interval` | float | 1 | Interval for minor labels in seconds |
 
-```
-<utterance-id> <channel> <start-time> <duration> <word>
-```
-Where we do not differentiate between channels in current version. 
+### HoverConfig
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `label_background` | str | '#555' | Background color of hover label |
+| `label_color` | str | '#fff' | Text color of hover label |
+| `line_color` | str | '#00f' | Color of hover cursor line |
+| `line_width` | int | 1 | Width of hover cursor line | 
  
+## API Reference
+
+### Convenience Functions
+
+- `display_audio_file(path, **configs)` - Quick display of audio file
+- `display_audio_array(array, sample_rate, **configs)` - Quick display of audio array
+- `display_audio_with_ctm(audio_path, ctm_path, **kwargs)` - Display with CTM transcript
+- `display_audio_with_json(audio_path, json_path, **kwargs)` - Display with JSON transcript
+
+### Region Utilities
+
+- `normalize_regions(regions, validate=True)` - Convert various region formats to RegionConfig
+- `regions_from_preloaded_data(data)` - Create regions from preloaded CTM/JSON data
+- `parse_ctm(ctm_path, file_id=None, confidence_threshold=0.0)` - Parse CTM file
+- `parse_json_transcript(json_path, **key_mappings)` - Parse JSON transcript
+
 ## Requirements
 
 - Python >= 3.9
@@ -151,6 +267,16 @@ Where we do not differentiate between channels in current version.
 For working with NumPy arrays:
 - numpy >= 1.20.0
 - soundfile >= 0.10.0
+
+## Development
+
+### Code Quality
+
+The codebase follows strict code quality standards:
+- **Type Safety**: Full type annotations with pyright validation
+- **Linting**: Clean code verified with ruff
+- **Testing**: Comprehensive test suite with pytest
+- **Code Style**: Modern Python practices (Python 3.9+)
 
 ## License
 

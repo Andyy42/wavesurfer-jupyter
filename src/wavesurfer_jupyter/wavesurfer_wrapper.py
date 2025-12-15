@@ -65,7 +65,7 @@ except ImportError:
     if TYPE_CHECKING:
         import soundfile as sf  # type: ignore[import-not-found]
 
-T = TypeVar('T')
+T = TypeVar("T")
 
 
 # Source - https://stackoverflow.com/a
@@ -83,7 +83,7 @@ def _dataclass_from_dict(klass: type[T], d: Any) -> T:
     """
     if isinstance(d, list):
         # Handle List[SomeType] by extracting the inner type
-        if hasattr(klass, '__args__'):
+        if hasattr(klass, "__args__"):
             (inner,) = klass.__args__  # type: ignore[attr-defined]
             return [_dataclass_from_dict(inner, i) for i in d]  # type: ignore[return-value]
         else:
@@ -96,7 +96,7 @@ def _dataclass_from_dict(klass: type[T], d: Any) -> T:
             if field_name in fieldtypes:
                 field_type = fieldtypes[field_name]
                 # Handle Optional[List[Type]]
-                if hasattr(field_type, '__origin__'):
+                if hasattr(field_type, "__origin__"):
                     if field_type.__origin__ is Union:  # type: ignore[attr-defined]
                         # Optional[X] is Union[X, None], get the non-None type
                         none_type = type(None)
@@ -146,23 +146,23 @@ class AudioVisualizer:
     }
 
     # Default color palette for regions (pleasant blues, greens, purples)
+    # Ignore formatting for this variable
+
+    # fmt: off
     _DEFAULT_REGION_COLORS = [
-        "rgba(70, 130, 180, 0.3)",    # Steel Blue
-        "rgba(60, 179, 113, 0.3)",     # Medium Sea Green
-        "rgba(147, 112, 219, 0.3)",    # Medium Purple
-        "rgba(100, 149, 237, 0.3)",    # Cornflower Blue
-        "rgba(72, 209, 204, 0.3)",     # Medium Turquoise
-        "rgba(138, 43, 226, 0.3)",     # Blue Violet
-        "rgba(64, 224, 208, 0.3)",     # Turquoise
-        "rgba(123, 104, 238, 0.3)",    # Medium Slate Blue
+        "rgba(70, 130, 180, 0.3)",   # Steel Blue
+        "rgba(60, 179, 113, 0.3)",   # Medium Sea Green
+        "rgba(147, 112, 219, 0.3)",  # Medium Purple
+        "rgba(100, 149, 237, 0.3)",  # Cornflower Blue
+        "rgba(72, 209, 204, 0.3)",   # Medium Turquoise
+        "rgba(138, 43, 226, 0.3)",   # Blue Violet
+        "rgba(64, 224, 208, 0.3)",   # Turquoise
+        "rgba(123, 104, 238, 0.3)",  # Medium Slate Blueb
     ]
+    # fmt: on
 
     @staticmethod
-    def _init_config(
-        config: Union[T, dict, list, None],
-        config_class: type[T],
-        allow_list: bool = False
-    ) -> T:
+    def _init_config(config: Union[T, dict, list, None], config_class: type[T], allow_list: bool = False) -> T:
         """Initialize a configuration object from various input types.
 
         Args:
@@ -335,7 +335,7 @@ class AudioVisualizer:
             ]
             viz = AudioVisualizer()
             viz.display_from_array(audio, sample_rate=16000, regions=regions)
-        
+
         Example with regions (dict format)::
 
             import numpy as np
@@ -379,7 +379,7 @@ class AudioVisualizer:
         if regions is not None:
             # Import normalize_regions here to avoid circular imports
             from wavesurfer_jupyter.region_utils import normalize_regions
-            
+
             # Store original regions config
             original_regions = self.regions_config.regions if self.regions_config else None
 
@@ -485,7 +485,7 @@ class AudioVisualizer:
         # Get JavaScript-friendly dictionaries from dataclasses
         spectrogram_js_dict = self.spectrogram_config.to_js_dict()
         waveform_js_dict = self.waveform_config.to_js_dict()
-        
+
         # Handle scrollable specific settings
         current_zoom = 0
         if is_scrollable:
@@ -493,14 +493,14 @@ class AudioVisualizer:
             current_zoom = self.waveform_config.zoom_level
             if current_zoom is None:
                 current_zoom = self.waveform_config.min_px_per_sec
-            
+
             waveform_js_dict["minPxPerSec"] = current_zoom
-            
+
             # Set autoScroll
             waveform_js_dict["autoScroll"] = self.waveform_config.auto_scroll
         else:
-             # Ensure defaults are respected for non-scrollable mode
-             pass
+            # Ensure defaults are respected for non-scrollable mode
+            pass
 
         # Add sample rate if provided
         if sample_rate:
@@ -537,20 +537,17 @@ class AudioVisualizer:
 
         enable_replay = self.regions_config.enable_region_replay
         if has_regions:
-            cdn_url = (
-                "https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/"
-                "plugins/regions.esm.js"
-            )
+            cdn_url = "https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/regions.esm.js"
             regions_import = f"import Regions from '{cdn_url}';"
             regions_plugin_init = (
-                f"const regionsPlugin = ws.registerPlugin("
-                f"Regions.create({regions_plugin_config_js}));"
+                f"const regionsPlugin = ws.registerPlugin(Regions.create({regions_plugin_config_js}));"
             )
 
             # Build region replay handler with checkbox control
             region_replay_handler = ""
             if enable_replay:
-                region_replay_handler = """
+                region_replay_handler = (
+                    """
                 // Region replay state
                 let activeRegion = null;
                 let replayEnabled = false;
@@ -586,7 +583,9 @@ class AudioVisualizer:
                 });
 
                 // Handle checkbox change
-                const replayCheckbox = document.getElementById('replay-checkbox-""" + viz_id + """');
+                const replayCheckbox = document.getElementById('replay-checkbox-"""
+                    + viz_id
+                    + """');
                 if (replayCheckbox) {
                     replayCheckbox.addEventListener('change', (e) => {
                         replayEnabled = e.target.checked;
@@ -615,6 +614,7 @@ class AudioVisualizer:
                     activeRegion = null;
                 });
                 """
+                )
 
             regions_add_code = f"""
             // Add regions after audio is loaded
@@ -661,9 +661,9 @@ class AudioVisualizer:
 
         if is_scrollable:
             # Check if timeline_config is available (it should happen in init, but safe fallback)
-            timeline_config = getattr(self, 'timeline_config', None) or TimelineConfig()
+            timeline_config = getattr(self, "timeline_config", None) or TimelineConfig()
             if isinstance(timeline_config, dict):
-                 timeline_config: TimelineConfig = _dataclass_from_dict(TimelineConfig, timeline_config)
+                timeline_config: TimelineConfig = _dataclass_from_dict(TimelineConfig, timeline_config)
 
             timeline_js_dict = timeline_config.to_js_dict()
 
@@ -676,7 +676,7 @@ class AudioVisualizer:
 
         # Build hover plugin configuration
         hover_import = "import Hover from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/hover.esm.js';"
-        hover_config = getattr(self, 'hover_config', None) or HoverConfig()
+        hover_config = getattr(self, "hover_config", None) or HoverConfig()
         if isinstance(hover_config, dict):
             hover_config: HoverConfig = _dataclass_from_dict(HoverConfig, hover_config)
 
@@ -684,18 +684,20 @@ class AudioVisualizer:
         # Add formatTimeCallback to show milliseconds
         hover_js_dict_str = self._python_dict_to_js_object(hover_js_dict)
         # Remove the closing brace to add formatTimeCallback
-        hover_js_dict_str = hover_js_dict_str.rstrip('}')
-        hover_js = f"{hover_js_dict_str}, formatTimeCallback: (seconds) => {{" + \
-                   "const s = Math.floor(seconds);" + \
-                   "const ms = Math.floor((seconds - s) * 1000);" + \
-                   "return `${s}s ${ms}ms`;" + \
-                   "}}"
+        hover_js_dict_str = hover_js_dict_str.rstrip("}")
+        hover_js = (
+            f"{hover_js_dict_str}, formatTimeCallback: (seconds) => {{"
+            + "const s = Math.floor(seconds);"
+            + "const ms = Math.floor((seconds - s) * 1000);"
+            + "return `${s}s ${ms}ms`;"
+            + "}}"
+        )
         hover_init = f"ws.registerPlugin(Hover.create({hover_js}));"
 
         # Build zoom control if scrollable
         zoom_control_html = ""
         zoom_handler_js = ""
-        
+
         if is_scrollable:
             min_zoom = self.waveform_config.min_px_per_sec
             max_zoom = 1000  # Reasonable max
@@ -717,7 +719,7 @@ class AudioVisualizer:
                        style="{input_style}">
             </label>
             """
-            
+
             zoom_handler_js = f"""
             // Update zoom level on slider change (wait for decode event)
             ws.once('decode', () => {{
@@ -731,19 +733,12 @@ class AudioVisualizer:
             }});
             """
 
-        controls_style = (
-            "margin-bottom: 10px; display: flex; align-items: center; "
-            "flex-wrap: wrap;"
-        )
+        controls_style = "margin-bottom: 10px; display: flex; align-items: center; flex-wrap: wrap;"
         button_style = (
-            "padding: 8px 16px; cursor: pointer; "
-            "border: 1px solid #ccc; border-radius: 4px; background: #f5f5f5;"
+            "padding: 8px 16px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px; background: #f5f5f5;"
         )
         time_style = "margin-left: 10px; font-family: monospace;"
-        viz_style = (
-            "width: 100%; border: 1px solid #ddd; "
-            "border-radius: 4px; background-color: transparent;"
-        )
+        viz_style = "width: 100%; border: 1px solid #ddd; border-radius: 4px; background-color: transparent;"
 
         html_content = f'''
         <div style="{controls_style}">

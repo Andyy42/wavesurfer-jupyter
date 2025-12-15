@@ -17,7 +17,6 @@ from wavesurfer_jupyter.parsers import parse_ctm, parse_json_transcript
 from wavesurfer_jupyter.region_utils import (
     SimpleRegion,
     normalize_regions,
-    regions_from_audio_array,
     regions_from_preloaded_data,
 )
 from wavesurfer_jupyter.wavesurfer_wrapper import (
@@ -52,6 +51,5 @@ __all__ = [
     "parse_json_transcript",
     # Region utilities
     "normalize_regions",
-    "regions_from_audio_array",
     "regions_from_preloaded_data",
 ]
