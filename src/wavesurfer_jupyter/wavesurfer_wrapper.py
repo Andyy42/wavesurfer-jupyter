@@ -43,6 +43,7 @@ from wavesurfer_jupyter.config import (
     RegionConfig,
     RegionsPluginConfig,
     SpectrogramConfig,
+    TimelineConfig,
     WaveformConfig,
 )
 
@@ -154,6 +155,7 @@ class AudioVisualizer:
         spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
         waveform_config: Optional[Union[WaveformConfig, dict]] = None,
         regions_config: Optional[Union[RegionsPluginConfig, dict, List[RegionConfig]]] = None,
+        timeline_config: Optional[Union[TimelineConfig, dict]] = None,
     ):
         """Initialize the AudioVisualizer.
 
@@ -167,6 +169,8 @@ class AudioVisualizer:
                 - A RegionsPluginConfig instance
                 - A dict with configuration overrides
                 - A list of RegionConfig objects (shorthand for common use case)
+            timeline_config (TimelineConfig or dict, optional): Timeline configuration.
+                Can be a TimelineConfig instance or a dict with configuration overrides.
 
         Raises:
             TypeError: If config arguments are not of the correct type.
@@ -226,6 +230,18 @@ class AudioVisualizer:
             self.regions_config: RegionsPluginConfig = _dataclass_from_dict(RegionsPluginConfig, regions_config)
         else:
             raise TypeError("regions_config must be RegionsPluginConfig instance, dict, or list of RegionConfig")
+
+        # Initialize timeline config
+        if timeline_config is None:
+            # Default to None unless scrollable is enabled, but we always want a valid object
+            # if we are going to use it. For now, create a default one.
+            self.timeline_config = TimelineConfig()
+        elif isinstance(timeline_config, TimelineConfig):
+            self.timeline_config = timeline_config
+        elif isinstance(timeline_config, dict):
+            self.timeline_config: TimelineConfig = _dataclass_from_dict(TimelineConfig, timeline_config)
+        else:
+            raise TypeError("timeline_config must be TimelineConfig instance or dict")
 
     def display_from_file(self, audio_path: Union[str, Path]) -> HTML:
         """Display waveform and spectrogram from an audio file.
@@ -461,9 +477,28 @@ class AudioVisualizer:
         """
         viz_id = f"waveform-{uuid.uuid4().hex[:8]}"
 
+        # Check scrollable mode
+        is_scrollable = self.waveform_config.scrollable
+
         # Get JavaScript-friendly dictionaries from dataclasses
         spectrogram_js_dict = self.spectrogram_config.to_js_dict()
         waveform_js_dict = self.waveform_config.to_js_dict()
+        
+        # Handle scrollable specific settings
+        current_zoom = 0
+        if is_scrollable:
+            # If zoom_level is set, override minPxPerSec for initial zoom
+            current_zoom = self.waveform_config.zoom_level
+            if current_zoom is None:
+                current_zoom = self.waveform_config.min_px_per_sec
+            
+            waveform_js_dict["minPxPerSec"] = current_zoom
+            
+            # Set autoScroll
+            waveform_js_dict["autoScroll"] = self.waveform_config.auto_scroll
+        else:
+             # Ensure defaults are respected for non-scrollable mode
+             pass
 
         # Add sample rate if provided
         if sample_rate:
@@ -502,14 +537,72 @@ class AudioVisualizer:
             regions_import = "import Regions from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/regions.esm.js';"
             regions_plugin_init = f"const regionsPlugin = ws.registerPlugin(Regions.create({regions_plugin_config_js}));"
 
-            # Build region replay handler if enabled
+            # Build region replay handler with checkbox control
             region_replay_handler = ""
             if enable_replay:
                 region_replay_handler = """
-                // Add click handler for region replay
+                // Region replay state
+                let activeRegion = null;
+                let replayEnabled = false;
+                let isReplayingRegion = false;
+
+                // Handle region click to select and play
                 regionsPlugin.on('region-clicked', (region, e) => {
                     e.stopPropagation();
+                    activeRegion = region;
+                    
+                    // Play the region
                     region.play();
+                    isReplayingRegion = true;
+                    
+                    // Update play button
+                    playButton.textContent = '⏸ Pause';
+                });
+
+                // Handle region playback end
+                regionsPlugin.on('region-out', (region) => {
+                    if (isReplayingRegion && replayEnabled && activeRegion === region) {
+                        // Replay the region if replay is enabled
+                        setTimeout(() => {
+                            if (replayEnabled && activeRegion === region && ws.isPlaying()) {
+                                region.play();
+                            } else {
+                                isReplayingRegion = false;
+                            }
+                        }, 10);
+                    } else {
+                        isReplayingRegion = false;
+                    }
+                });
+
+                // Handle checkbox change
+                const replayCheckbox = document.getElementById('replay-checkbox-""" + viz_id + """');
+                if (replayCheckbox) {
+                    replayCheckbox.addEventListener('change', (e) => {
+                        replayEnabled = e.target.checked;
+                        
+                        // If disabling replay while playing, stop after current iteration
+                        if (!replayEnabled) {
+                            // isReplayingRegion will be set to false on next region-out
+                        }
+                        
+                        // If enabling replay and a region is active and playing, ensure it loops
+                        if (replayEnabled && activeRegion && ws.isPlaying() && isReplayingRegion) {
+                            // Will loop on next region-out event
+                        }
+                    });
+                }
+
+                // Clear active region when playback stops
+                ws.on('pause', () => {
+                    if (!ws.isPlaying()) {
+                        isReplayingRegion = false;
+                    }
+                });
+
+                ws.on('finish', () => {
+                    isReplayingRegion = false;
+                    activeRegion = null;
                 });
                 """
 
@@ -541,19 +634,84 @@ class AudioVisualizer:
             {region_replay_handler}
             """
 
+        # Build replay checkbox HTML if regions with replay are enabled
+        replay_checkbox_html = ""
+        if has_regions and enable_replay:
+            replay_checkbox_html = f"""
+            <label style="margin-left: 15px; cursor: pointer; user-select: none;">
+                <input type="checkbox" id="replay-checkbox-{viz_id}" style="cursor: pointer; margin-right: 5px;">
+                Replay region
+            </label>
+            """
+
+        # Build timeline components if scrollable
+        timeline_html = ""
+        timeline_import = ""
+        timeline_init = ""
+        timeline_plugin_url = "https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/timeline.esm.js"
+        
+        if is_scrollable:
+            # Check if timeline_config is available (it should happen in init, but safe fallback)
+            timeline_config = getattr(self, 'timeline_config', None) or TimelineConfig()
+            if isinstance(timeline_config, dict):
+                 timeline_config = _dataclass_from_dict(TimelineConfig, timeline_config)
+            
+            timeline_js_dict = timeline_config.to_js_dict()
+            
+            # Ensure container is set
+            timeline_js_dict['container'] = f"#{viz_id}-timeline"
+            timeline_js = self._python_dict_to_js_object(timeline_js_dict)
+            
+            timeline_html = f'<div id="{viz_id}-timeline" style="width: 100%;"></div>'
+            timeline_import = f"import Timeline from '{timeline_plugin_url}';"
+            timeline_init = f"ws.registerPlugin(Timeline.create({timeline_js}));"
+
+        # Build zoom control if scrollable
+        zoom_control_html = ""
+        zoom_handler_js = ""
+        
+        if is_scrollable:
+            min_zoom = self.waveform_config.min_px_per_sec
+            max_zoom = 1000 # Reasonable max
+            
+            # Ensure current_zoom is valid for the slider
+            if current_zoom and current_zoom < min_zoom: current_zoom = min_zoom
+            
+            zoom_control_html = f"""
+            <label style="margin-left: 15px; display: flex; align-items: center; gap: 5px; font-family: sans-serif; font-size: 14px;">
+                Zoom:
+                <input type="range" id="zoom-{viz_id}" min="{min_zoom}" max="{max_zoom}" value="{current_zoom}" style="width: 100px;">
+            </label>
+            """
+            
+            zoom_handler_js = f"""
+            const zoomSlider = document.getElementById('zoom-{viz_id}');
+            if (zoomSlider) {{
+                zoomSlider.oninput = (e) => {{
+                    const minPxPerSec = Number(e.target.value);
+                    ws.zoom(minPxPerSec);
+                }};
+            }}
+            """
+
         html_content = f'''
-        <div style="margin-bottom: 10px;">
+        <div style="margin-bottom: 10px; display: flex; align-items: center; flex-wrap: wrap;">
             <button id="play-{viz_id}" style="padding: 8px 16px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px; background: #f5f5f5;">
                 ▶ Play
             </button>
             <span id="time-{viz_id}" style="margin-left: 10px; font-family: monospace;">0:00 / 0:00</span>
+            {replay_checkbox_html}
+            {zoom_control_html}
         </div>
-        <div id="{viz_id}" style="width: 100%; border: 1px solid #ddd; border-radius: 4px;"></div>
+        
+        <div id="{viz_id}" style="width: 100%; border: 1px solid #ddd; border-radius: 4px; background-color: #fff;"></div>
+        {timeline_html}
 
         <script type="module">
             import WaveSurfer from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/wavesurfer.esm.js';
             import Spectrogram from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/spectrogram.esm.js';
             {regions_import}
+            {timeline_import}
 
             // Create WaveSurfer instance
             const ws = WaveSurfer.create({{
@@ -568,6 +726,9 @@ class AudioVisualizer:
 
             // Register regions plugin if configured
             {regions_plugin_init}
+            
+            // Register timeline plugin if configured
+            {timeline_init}
 
             // Load audio from base64 data URL
             const audioData = 'data:{mime_type};base64,{audio_data}';
@@ -613,6 +774,9 @@ class AudioVisualizer:
             ws.on('spectrogram-click', (relativeX) => {{
                 ws.setTime(relativeX * ws.getDuration());
             }});
+            
+            // Zoom handler
+            {zoom_handler_js}
 
             // Reset button text when finished
             ws.on('finish', () => {{

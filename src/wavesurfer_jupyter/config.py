@@ -83,6 +83,12 @@ class WaveformConfig:
         min_px_per_sec (int): Minimum pixels per second for scrollable audio. Default: 50.
         responsive (bool): Make waveform responsive to container width. Default: True.
         normalize (bool): Normalize waveform amplitude. Default: True.
+        scrollable (bool): Enable scrollable audio mode for long waveforms. When enabled,
+            the waveform can be navigated via horizontal scrolling and zooming. Default: False.
+        auto_scroll (bool): Automatically scroll to keep playback position visible.
+            Only applies when scrollable=True. Default: True.
+        zoom_level (int): Initial zoom level in pixels per second. Higher values = more zoomed in.
+            Only applies when scrollable=True. If None, uses min_px_per_sec. Default: None.
 
     Note:
         See WaveSurfer.js Spectrogram plugin documentation for details:
@@ -98,9 +104,65 @@ class WaveformConfig:
     min_px_per_sec: int = 50
     responsive: bool = True
     normalize: bool = True
+    scrollable: bool = False
+    auto_scroll: bool = True
+    zoom_level: Optional[int] = None
 
     def to_js_dict(self) -> Dict:
         """Convert dataclass to JavaScript object notation.
+
+        Returns:
+            dict: Configuration dictionary with camelCase keys for JavaScript.
+        """
+        config_dict = {}
+        for key, value in asdict(self).items():
+            # Skip scrollable-specific config that's handled separately
+            if key in ('scrollable', 'zoom_level'):
+                continue
+            
+            # Convert snake_case to camelCase for JavaScript
+            js_key = ''.join(
+                word.capitalize() if i > 0 else word
+                for i, word in enumerate(key.split('_'))
+            )
+            config_dict[js_key] = value
+
+        return config_dict
+
+
+@dataclass
+class TimelineConfig:
+    """Configuration for WaveSurfer Timeline plugin.
+
+    The Timeline plugin displays a chronological timeline below the waveform,
+    providing visual time markers for navigation.
+
+    Args:
+        height (int): Height of the timeline in pixels. Default: 20.
+        primary_color (str): Color for primary (major) time markers. Default: 'rgba(0, 0, 0, 0.5)'.
+        secondary_color (str): Color for secondary (minor) time markers. Default: 'rgba(0, 0, 0, 0.25)'.
+        primary_font_color (str): Font color for primary time labels. Default: 'rgba(0, 0, 0, 0.8)'.
+        secondary_font_color (str): Font color for secondary time labels. Default: 'rgba(0, 0, 0, 0.6)'.
+        font_family (str): Font family for time labels. Default: 'Arial'.
+        font_size (str): Font size for time labels. Default: '10px'.
+        notch_percent_height (int): Height of minor notches as percentage. Default: 90.
+
+    Note:
+        See WaveSurfer.js Timeline plugin documentation for details:
+        https://wavesurfer.xyz/docs/types/plugins_timeline.TimelinePluginOptions
+    """
+
+    height: int = 20
+    primary_color: str = 'rgba(0, 0, 0, 0.5)'
+    secondary_color: str = 'rgba(0, 0, 0, 0.25)'
+    primary_font_color: str = 'rgba(0, 0, 0, 0.8)'
+    secondary_font_color: str = 'rgba(0, 0, 0, 0.6)'
+    font_family: str = 'Arial'
+    font_size: str = '10px'
+    notch_percent_height: int = 90
+
+    def to_js_dict(self) -> Dict:
+        """Convert to JavaScript-friendly dictionary with camelCase keys.
 
         Returns:
             dict: Configuration dictionary with camelCase keys for JavaScript.

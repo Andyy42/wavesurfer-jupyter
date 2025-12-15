@@ -6,7 +6,12 @@ import numpy as np
 import pytest
 from IPython.display import HTML
 
-from wavesurfer_jupyter import AudioVisualizer, SpectrogramConfig, WaveformConfig
+from wavesurfer_jupyter import (
+    AudioVisualizer,
+    SpectrogramConfig,
+    TimelineConfig,
+    WaveformConfig,
+)
 
 
 class TestAudioVisualizerInit:
@@ -298,3 +303,89 @@ class TestAudioVisualizerHTMLContent:
 
         # IDs should be different between two calls
         assert ids1[0] != ids2[0]
+
+
+class TestScrollableAudio:
+    """Tests for scrollable audio and timeline features."""
+
+    def test_init_scrollable_default(self):
+        """Test default scrollable settings."""
+        viz = AudioVisualizer()
+        assert viz.waveform_config.scrollable is False
+        assert viz.timeline_config is not None
+        assert isinstance(viz.timeline_config, TimelineConfig)
+
+    def test_init_scrollable_enabled(self):
+        """Test scrollable enabled."""
+        wave_config = WaveformConfig(scrollable=True, zoom_level=100)
+        viz = AudioVisualizer(waveform_config=wave_config)
+        assert viz.waveform_config.scrollable is True
+        assert viz.waveform_config.zoom_level == 100
+
+    def test_init_with_timeline_config(self):
+        """Test initialization with timeline config."""
+        timeline_config = TimelineConfig(height=30, primary_color='red')
+        viz = AudioVisualizer(timeline_config=timeline_config)
+
+        assert viz.timeline_config.height == 30
+        assert viz.timeline_config.primary_color == 'red'
+
+    def test_html_contains_scrollable_elements(self, sample_audio_file):
+        """Test that HTML contains scrollable elements when enabled."""
+        wave_config = WaveformConfig(scrollable=True, min_px_per_sec=50)
+        timeline_config = TimelineConfig(height=25)
+
+        viz = AudioVisualizer(
+            waveform_config=wave_config,
+            timeline_config=timeline_config
+        )
+
+        html_result = viz.display_from_file(sample_audio_file)
+
+        # Check for timeline container
+        assert '-timeline"' in html_result.data
+
+        # Check for zoom slider
+        assert 'input type="range"' in html_result.data
+        assert 'id="zoom-' in html_result.data
+
+        # Check for timeline plugin usage
+        assert 'wavesurfer.js@7/dist/plugins/timeline.esm.js' in html_result.data
+        assert 'ws.registerPlugin(Timeline.create' in html_result.data
+
+        # Check for minPxPerSec
+        assert '"minPxPerSec": 50' in html_result.data or 'minPxPerSec: 50' in html_result.data
+
+    def test_html_no_scrollable_elements_when_disabled(self, sample_audio_file):
+        """Test that HTML does NOT contain scrollable elements when disabled."""
+        wave_config = WaveformConfig(scrollable=False)
+
+        viz = AudioVisualizer(waveform_config=wave_config)
+
+        html_result = viz.display_from_file(sample_audio_file)
+
+        # Should NOT have timeline container
+        assert '-timeline"' not in html_result.data
+
+        # Should NOT have zoom slider
+        assert 'id="zoom-' not in html_result.data
+
+        # Should NOT have timeline import
+        assert 'plugins/timeline.esm.js' not in html_result.data
+
+    def test_zoom_control_configuration(self, sample_audio_file):
+        """Test zoom control matches configuration."""
+        wave_config = WaveformConfig(
+            scrollable=True,
+            min_px_per_sec=20,
+            zoom_level=60
+        )
+
+        viz = AudioVisualizer(waveform_config=wave_config)
+        html_result = viz.display_from_file(sample_audio_file)
+
+        # Check slider attributes
+        # min should be min_px_per_sec (20)
+        assert 'min="20"' in html_result.data
+        # value should be zoom_level (60)
+        assert 'value="60"' in html_result.data

@@ -9,6 +9,7 @@ from wavesurfer_jupyter.config import (
     RegionConfig,
     RegionsPluginConfig,
     SpectrogramConfig,
+    TimelineConfig,
     WaveformConfig,
 )
 from wavesurfer_jupyter.parsers import parse_ctm, parse_json_transcript
@@ -36,6 +37,7 @@ __all__ = [
     "RegionsPluginConfig",
     "SimpleRegion",
     "SpectrogramConfig",
+    "TimelineConfig",
     "WaveformConfig",
     # Basic display functions
     "display_audio_array",

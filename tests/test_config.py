@@ -2,7 +2,13 @@
 
 import pytest
 
-from wavesurfer_jupyter import SpectrogramConfig, WaveformConfig
+from wavesurfer_jupyter import (
+    RegionConfig,
+    RegionsPluginConfig,
+    SpectrogramConfig,
+    TimelineConfig,
+    WaveformConfig,
+)
 
 
 class TestSpectrogramConfig:
@@ -125,6 +131,9 @@ class TestWaveformConfig:
         assert config.min_px_per_sec == 50
         assert config.responsive is True
         assert config.normalize is True
+        assert config.scrollable is False
+        assert config.auto_scroll is True
+        assert config.zoom_level is None
 
     def test_custom_values(self):
         """Test WaveformConfig with custom values."""
@@ -138,6 +147,9 @@ class TestWaveformConfig:
             min_px_per_sec=100,
             responsive=False,
             normalize=False,
+            scrollable=True,
+            auto_scroll=False,
+            zoom_level=200,
         )
 
         assert config.height == 200
@@ -149,6 +161,9 @@ class TestWaveformConfig:
         assert config.min_px_per_sec == 100
         assert config.responsive is False
         assert config.normalize is False
+        assert config.scrollable is True
+        assert config.auto_scroll is False
+        assert config.zoom_level == 200
 
     def test_to_js_dict(self):
         """Test to_js_dict method converts snake_case to camelCase."""
@@ -173,6 +188,11 @@ class TestWaveformConfig:
         assert js_dict['height'] == 200
         assert js_dict['waveColor'] == 'rgb(0, 150, 255)'
         assert js_dict['minPxPerSec'] == 100
+
+        # Scrollable config should NOT be in js_dict directly
+        assert 'scrollable' not in js_dict
+        assert 'zoomLevel' not in js_dict
+        assert 'zoom_level' not in js_dict
 
     def test_css_color_formats(self):
         """Test different CSS color formats."""
@@ -207,3 +227,237 @@ class TestWaveformConfig:
 
         config4 = WaveformConfig(normalize=False)
         assert config4.to_js_dict()['normalize'] is False
+
+
+class TestTimelineConfig:
+    """Tests for TimelineConfig dataclass."""
+
+    def test_default_values(self):
+        """Test TimelineConfig default values."""
+        config = TimelineConfig()
+
+        assert config.height == 20
+        assert config.primary_color == 'rgba(0, 0, 0, 0.5)'
+        assert config.secondary_color == 'rgba(0, 0, 0, 0.25)'
+        assert config.primary_font_color == 'rgba(0, 0, 0, 0.8)'
+        assert config.secondary_font_color == 'rgba(0, 0, 0, 0.6)'
+        assert config.font_family == 'Arial'
+        assert config.font_size == '10px'
+        assert config.notch_percent_height == 90
+
+    def test_custom_values(self):
+        """Test TimelineConfig with custom values."""
+        config = TimelineConfig(
+            height=30,
+            primary_color='red',
+            notch_percent_height=50
+        )
+
+        assert config.height == 30
+        assert config.primary_color == 'red'
+        assert config.notch_percent_height == 50
+
+    def test_to_js_dict(self):
+        """Test to_js_dict conversion."""
+        config = TimelineConfig(
+            height=30,
+            primary_font_color='blue',
+            notch_percent_height=80
+        )
+        js_dict = config.to_js_dict()
+
+        assert js_dict['height'] == 30
+        assert js_dict['primaryFontColor'] == 'blue'
+        assert js_dict['notchPercentHeight'] == 80
+
+
+class TestRegionConfig:
+    """Tests for RegionConfig dataclass."""
+
+    def test_basic_creation(self):
+        """Test basic RegionConfig creation."""
+        region = RegionConfig(start=0.0, end=1.0, content="test")
+        assert region.start == 0.0
+        assert region.end == 1.0
+        assert region.content == "test"
+        assert region.color is None
+        assert region.drag is False
+        assert region.resize is False
+        assert region.channel_idx is None
+        assert region.id_ is None
+
+    def test_all_parameters(self):
+        """Test RegionConfig with all parameters specified."""
+        region = RegionConfig(
+            start=0.5,
+            end=1.5,
+            content="test",
+            color="rgba(255, 0, 0, 0.3)",
+            drag=True,
+            resize=True,
+            channel_idx=1,
+            id_="region-1",
+        )
+        assert region.start == 0.5
+        assert region.end == 1.5
+        assert region.content == "test"
+        assert region.color == "rgba(255, 0, 0, 0.3)"
+        assert region.drag is True
+        assert region.resize is True
+        assert region.channel_idx == 1
+        assert region.id_ == "region-1"
+
+    def test_optional_content(self):
+        """Test RegionConfig without content."""
+        region = RegionConfig(start=0.0, end=1.0)
+        assert region.content is None
+        assert region.start == 0.0
+        assert region.end == 1.0
+
+    def test_to_js_dict_with_all_fields(self):
+        """Test to_js_dict with all fields."""
+        region = RegionConfig(
+            start=0.5,
+            end=1.5,
+            content="test",
+            color="rgba(255, 0, 0, 0.3)",
+            drag=True,
+            resize=True,
+            channel_idx=1,
+            id_="region-1",
+        )
+        js_dict = region.to_js_dict()
+
+        assert js_dict["start"] == 0.5
+        assert js_dict["end"] == 1.5
+        assert js_dict["content"] == "test"
+        assert js_dict["color"] == "rgba(255, 0, 0, 0.3)"
+        assert js_dict["drag"] is True
+        assert js_dict["resize"] is True
+        assert js_dict["channelIdx"] == 1  # snake_case to camelCase
+        assert js_dict["id"] == "region-1"
+
+    def test_to_js_dict_excludes_none_values(self):
+        """Test that to_js_dict excludes None values."""
+        region = RegionConfig(start=0.0, end=1.0, content="test")
+        js_dict = region.to_js_dict()
+
+        # None values should be excluded
+        assert "color" not in js_dict
+        assert "channel_idx" not in js_dict
+        assert "id" not in js_dict
+        assert "channelIdx" not in js_dict
+
+        # Required values should be present
+        assert "start" in js_dict
+        assert "end" in js_dict
+        assert "content" in js_dict
+
+    def test_to_js_dict_camel_case_conversion(self):
+        """Test camelCase conversion for channel_idx."""
+        region = RegionConfig(start=0.0, end=1.0, channel_idx=2)
+        js_dict = region.to_js_dict()
+
+        assert "channelIdx" in js_dict
+        assert js_dict["channelIdx"] == 2
+        assert "channel_idx" not in js_dict
+
+    def test_to_js_dict_with_html_content(self):
+        """Test to_js_dict with HTML content."""
+        region = RegionConfig(
+            start=0.0,
+            end=1.0,
+            content="<script>alert('xss')</script>",
+        )
+        js_dict = region.to_js_dict()
+        # Content should be returned as-is (it should be sanitized during parsing)
+        assert js_dict["content"] == "<script>alert('xss')</script>"
+
+
+class TestRegionsPluginConfig:
+    """Tests for RegionsPluginConfig dataclass."""
+
+    def test_default_values(self):
+        """Test RegionsPluginConfig default values."""
+        config = RegionsPluginConfig()
+        assert config.regions is None
+        assert config.min_length is None
+        assert config.max_length is None
+        assert config.drag_selection is False
+
+    def test_with_regions(self, sample_regions):
+        """Test RegionsPluginConfig with regions list."""
+        config = RegionsPluginConfig(regions=sample_regions)
+        assert config.regions is not None
+        assert len(config.regions) == 3
+        assert config.regions[0].content == "hello"
+
+    def test_with_all_parameters(self, sample_regions):
+        """Test RegionsPluginConfig with all parameters."""
+        config = RegionsPluginConfig(
+            regions=sample_regions,
+            min_length=0.1,
+            max_length=5.0,
+            drag_selection=True,
+        )
+        assert config.regions is not None
+        assert config.min_length == 0.1
+        assert config.max_length == 5.0
+        assert config.drag_selection is True
+
+    def test_to_js_dict_empty(self):
+        """Test to_js_dict for empty config."""
+        config = RegionsPluginConfig()
+        js_dict = config.to_js_dict()
+
+        # Should exclude None values and drag_selection=False
+        assert "regions" not in js_dict
+        assert "minLength" not in js_dict
+        assert "maxLength" not in js_dict
+        assert "dragSelection" not in js_dict
+
+    def test_to_js_dict_with_values(self, sample_regions):
+        """Test to_js_dict with values."""
+        config = RegionsPluginConfig(
+            regions=sample_regions,
+            min_length=0.1,
+            max_length=5.0,
+            drag_selection=True,
+        )
+        js_dict = config.to_js_dict()
+
+        # regions should not be in plugin config (added separately)
+        assert "regions" not in js_dict
+
+        # Other fields should have camelCase
+        assert js_dict["minLength"] == 0.1
+        assert js_dict["maxLength"] == 5.0
+        assert js_dict["dragSelection"] is True
+
+    def test_to_js_dict_excludes_regions(self, sample_regions):
+        """Test that to_js_dict excludes regions list."""
+        config = RegionsPluginConfig(regions=sample_regions)
+        js_dict = config.to_js_dict()
+
+        # regions should be excluded from plugin config
+        assert "regions" not in js_dict
+        # enable_region_replay=True is included by default (it's True)
+        assert isinstance(js_dict["enableRegionReplay"], bool)
+        assert js_dict["enableRegionReplay"] is True
+
+    def test_to_js_dict_camel_case_conversion(self, sample_regions):
+        """Test camelCase conversion for parameter names."""
+        config = RegionsPluginConfig(
+            regions=sample_regions,
+            min_length=0.2,
+            max_length=10.0,
+            drag_selection=True,
+        )
+        js_dict = config.to_js_dict()
+
+        assert "minLength" in js_dict
+        assert "maxLength" in js_dict
+        assert "dragSelection" in js_dict
+        assert "min_length" not in js_dict
+        assert "max_length" not in js_dict
+        assert "drag_selection" not in js_dict
