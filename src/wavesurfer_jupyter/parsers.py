@@ -7,16 +7,16 @@ and convert them into RegionConfig objects suitable for visualization.
 import html
 import json
 from pathlib import Path
-from typing import List, Union
+from typing import Optional, Union
 
 from wavesurfer_jupyter.config import RegionConfig
 
 
 def parse_ctm(
     ctm_path: Union[str, Path],
-    file_id: str = None,
+    file_id: Optional[str] = None,
     confidence_threshold: float = 0.0,
-) -> List[RegionConfig]:
+) -> list[RegionConfig]:
     """Parse a CTM (Conversation Time Mark) file into regions.
 
     CTM format is commonly used in speech recognition (e.g., Kaldi) with the format:
@@ -117,8 +117,8 @@ def parse_json_transcript(
     start_key: str = "start",
     end_key: str = "end",
     text_key: str = "text",
-    segments_key: str = None,
-) -> List[RegionConfig]:
+    segments_key: Optional[str] = None,
+) -> list[RegionConfig]:
     """Parse a JSON transcript file into regions.
 
     Supports multiple JSON formats including:

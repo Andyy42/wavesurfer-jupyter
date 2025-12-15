@@ -40,6 +40,7 @@ from typing import List, Optional, Union
 from IPython.display import HTML, display
 
 from wavesurfer_jupyter.config import (
+    HoverConfig,
     RegionConfig,
     RegionsPluginConfig,
     SpectrogramConfig,
@@ -156,6 +157,7 @@ class AudioVisualizer:
         waveform_config: Optional[Union[WaveformConfig, dict]] = None,
         regions_config: Optional[Union[RegionsPluginConfig, dict, List[RegionConfig]]] = None,
         timeline_config: Optional[Union[TimelineConfig, dict]] = None,
+        hover_config: Optional[Union[HoverConfig, dict]] = None,
     ):
         """Initialize the AudioVisualizer.
 
@@ -242,6 +244,16 @@ class AudioVisualizer:
             self.timeline_config: TimelineConfig = _dataclass_from_dict(TimelineConfig, timeline_config)
         else:
             raise TypeError("timeline_config must be TimelineConfig instance or dict")
+
+        # Initialize hover config
+        if hover_config is None:
+            self.hover_config = HoverConfig()
+        elif isinstance(hover_config, HoverConfig):
+            self.hover_config = hover_config
+        elif isinstance(hover_config, dict):
+            self.hover_config: HoverConfig = _dataclass_from_dict(HoverConfig, hover_config)
+        else:
+            raise TypeError("hover_config must be HoverConfig instance or dict")
 
     def display_from_file(self, audio_path: Union[str, Path]) -> HTML:
         """Display waveform and spectrogram from an audio file.
@@ -532,8 +544,8 @@ class AudioVisualizer:
         regions_plugin_init = ""
         regions_add_code = ""
 
+        enable_replay = self.regions_config.enable_region_replay
         if has_regions:
-            enable_replay = self.regions_config.enable_region_replay
             regions_import = "import Regions from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/regions.esm.js';"
             regions_plugin_init = f"const regionsPlugin = ws.registerPlugin(Regions.create({regions_plugin_config_js}));"
 
@@ -649,22 +661,39 @@ class AudioVisualizer:
         timeline_import = ""
         timeline_init = ""
         timeline_plugin_url = "https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/timeline.esm.js"
-        
+
         if is_scrollable:
             # Check if timeline_config is available (it should happen in init, but safe fallback)
             timeline_config = getattr(self, 'timeline_config', None) or TimelineConfig()
             if isinstance(timeline_config, dict):
-                 timeline_config = _dataclass_from_dict(TimelineConfig, timeline_config)
-            
+                 timeline_config: TimelineConfig = _dataclass_from_dict(TimelineConfig, timeline_config)
+
             timeline_js_dict = timeline_config.to_js_dict()
-            
-            # Ensure container is set
-            timeline_js_dict['container'] = f"#{viz_id}-timeline"
+
+            # Don't specify a container - let the timeline plugin insert itself
+            # This way it will be inside the same scrolling wrapper as the waveform
             timeline_js = self._python_dict_to_js_object(timeline_js_dict)
-            
-            timeline_html = f'<div id="{viz_id}-timeline" style="width: 100%;"></div>'
+
             timeline_import = f"import Timeline from '{timeline_plugin_url}';"
             timeline_init = f"ws.registerPlugin(Timeline.create({timeline_js}));"
+
+        # Build hover plugin configuration
+        hover_import = "import Hover from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/hover.esm.js';"
+        hover_config = getattr(self, 'hover_config', None) or HoverConfig()
+        if isinstance(hover_config, dict):
+            hover_config: HoverConfig = _dataclass_from_dict(HoverConfig, hover_config)
+
+        hover_js_dict = hover_config.to_js_dict()
+        # Add formatTimeCallback to show milliseconds
+        hover_js_dict_str = self._python_dict_to_js_object(hover_js_dict)
+        # Remove the closing brace to add formatTimeCallback
+        hover_js_dict_str = hover_js_dict_str.rstrip('}')
+        hover_js = f"{hover_js_dict_str}, formatTimeCallback: (seconds) => {{" + \
+                   "const s = Math.floor(seconds);" + \
+                   "const ms = Math.floor((seconds - s) * 1000);" + \
+                   "return `${s}s ${ms}ms`;" + \
+                   "}}"
+        hover_init = f"ws.registerPlugin(Hover.create({hover_js}));"
 
         # Build zoom control if scrollable
         zoom_control_html = ""
@@ -685,13 +714,16 @@ class AudioVisualizer:
             """
             
             zoom_handler_js = f"""
-            const zoomSlider = document.getElementById('zoom-{viz_id}');
-            if (zoomSlider) {{
-                zoomSlider.oninput = (e) => {{
-                    const minPxPerSec = Number(e.target.value);
-                    ws.zoom(minPxPerSec);
-                }};
-            }}
+            // Update zoom level on slider change (wait for decode event)
+            ws.once('decode', () => {{
+                const zoomSlider = document.getElementById('zoom-{viz_id}');
+                if (zoomSlider) {{
+                    zoomSlider.addEventListener('input', (e) => {{
+                        const minPxPerSec = e.target.valueAsNumber;
+                        ws.zoom(minPxPerSec);
+                    }});
+                }}
+            }});
             """
 
         html_content = f'''
@@ -703,15 +735,15 @@ class AudioVisualizer:
             {replay_checkbox_html}
             {zoom_control_html}
         </div>
-        
-        <div id="{viz_id}" style="width: 100%; border: 1px solid #ddd; border-radius: 4px; background-color: #fff;"></div>
-        {timeline_html}
+
+        <div id="{viz_id}" style="width: 100%; border: 1px solid #ddd; border-radius: 4px; background-color: transparent;"></div>
 
         <script type="module">
             import WaveSurfer from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/wavesurfer.esm.js';
             import Spectrogram from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/spectrogram.esm.js';
             {regions_import}
             {timeline_import}
+            {hover_import}
 
             // Create WaveSurfer instance
             const ws = WaveSurfer.create({{
@@ -726,9 +758,12 @@ class AudioVisualizer:
 
             // Register regions plugin if configured
             {regions_plugin_init}
-            
+
             // Register timeline plugin if configured
             {timeline_init}
+
+            // Register hover plugin
+            {hover_init}
 
             // Load audio from base64 data URL
             const audioData = 'data:{mime_type};base64,{audio_data}';
@@ -745,11 +780,12 @@ class AudioVisualizer:
                 playButton.textContent = ws.isPlaying() ? '⏸ Pause' : '▶ Play';
             }};
 
-            // Format time helper
+            // Format time helper with milliseconds
             const formatTime = (t) => {{
                 const mins = Math.floor(t / 60);
                 const secs = Math.floor(t % 60);
-                return `${{mins}}:${{secs.toString().padStart(2, '0')}}`;
+                const ms = Math.floor((t % 1) * 1000);
+                return `${{mins}}:${{secs.toString().padStart(2, '0')}}.${{ms.toString().padStart(3, '0')}}`;
             }};
 
             // Update time display during playback
@@ -882,7 +918,7 @@ def display_audio_array(
 def display_audio_with_ctm(
     audio_path: Union[str, Path],
     ctm_path: Union[str, Path],
-    file_id: str = None,
+    file_id: Optional[str] = None,
     confidence_threshold: float = 0.0,
     spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
     waveform_config: Optional[Union[WaveformConfig, dict]] = None,
@@ -945,7 +981,7 @@ def display_audio_with_ctm(
         )
     elif isinstance(regions_config, dict):
         # Convert dict and merge
-        base_config = _dataclass_from_dict(RegionsPluginConfig, regions_config)
+        base_config: RegionsPluginConfig = _dataclass_from_dict(RegionsPluginConfig, regions_config)
         existing_regions = base_config.regions or []
         final_regions_config = RegionsPluginConfig(
             regions=existing_regions + ctm_regions,
@@ -971,7 +1007,7 @@ def display_audio_with_json(
     start_key: str = "start",
     end_key: str = "end",
     text_key: str = "text",
-    segments_key: str = None,
+    segments_key: Optional[str] = None,
     spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
     waveform_config: Optional[Union[WaveformConfig, dict]] = None,
     regions_config: Optional[Union[RegionsPluginConfig, dict]] = None,
@@ -1052,7 +1088,7 @@ def display_audio_with_json(
         )
     elif isinstance(regions_config, dict):
         # Convert dict and merge
-        base_config = _dataclass_from_dict(RegionsPluginConfig, regions_config)
+        base_config: RegionsPluginConfig = _dataclass_from_dict(RegionsPluginConfig, regions_config)
         existing_regions = base_config.regions or []
         final_regions_config = RegionsPluginConfig(
             regions=existing_regions + json_regions,

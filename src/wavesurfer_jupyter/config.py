@@ -139,13 +139,17 @@ class TimelineConfig:
 
     Args:
         height (int): Height of the timeline in pixels. Default: 20.
+        time_interval (float): Interval between ticks in seconds. Default: 1.
+        primary_label_interval (float): Interval between primary (major) numeric labels in seconds. Default: 5.
+        secondary_label_interval (float): Interval between secondary (minor) numeric labels in seconds. Default: 1.
         primary_color (str): Color for primary (major) time markers. Default: 'rgba(0, 0, 0, 0.5)'.
         secondary_color (str): Color for secondary (minor) time markers. Default: 'rgba(0, 0, 0, 0.25)'.
         primary_font_color (str): Font color for primary time labels. Default: 'rgba(0, 0, 0, 0.8)'.
         secondary_font_color (str): Font color for secondary time labels. Default: 'rgba(0, 0, 0, 0.6)'.
         font_family (str): Font family for time labels. Default: 'Arial'.
         font_size (str): Font size for time labels. Default: '10px'.
-        notch_percent_height (int): Height of minor notches as percentage. Default: 90.
+        notch_percent_height (int): Height of minor notches as percentage of timeline height.
+            Major ticks are always 100% height. Default: 50.
 
     Note:
         See WaveSurfer.js Timeline plugin documentation for details:
@@ -153,13 +157,58 @@ class TimelineConfig:
     """
 
     height: int = 20
+    time_interval: float = 1
+    primary_label_interval: float = 5
+    secondary_label_interval: float = 1
     primary_color: str = 'rgba(0, 0, 0, 0.5)'
     secondary_color: str = 'rgba(0, 0, 0, 0.25)'
     primary_font_color: str = 'rgba(0, 0, 0, 0.8)'
     secondary_font_color: str = 'rgba(0, 0, 0, 0.6)'
     font_family: str = 'Arial'
     font_size: str = '10px'
-    notch_percent_height: int = 90
+    notch_percent_height: int = 50
+
+    def to_js_dict(self) -> Dict:
+        """Convert to JavaScript-friendly dictionary with camelCase keys.
+
+        Returns:
+            dict: Configuration dictionary with camelCase keys for JavaScript.
+        """
+        config_dict = {}
+        for key, value in asdict(self).items():
+            # Convert snake_case to camelCase for JavaScript
+            js_key = ''.join(
+                word.capitalize() if i > 0 else word
+                for i, word in enumerate(key.split('_'))
+            )
+            config_dict[js_key] = value
+
+        return config_dict
+
+
+@dataclass
+class HoverConfig:
+    """Configuration for WaveSurfer Hover plugin.
+
+    The Hover plugin displays a tooltip with the current time when hovering over the waveform.
+
+    Args:
+        label_background (str): Background color of the hover label. Default: '#555'.
+        label_color (str): Color of the label text. Default: '#fff'.
+        label_size (int): Font size of the label text in pixels. Default: 11.
+        line_color (str): Color of the hover cursor line. Default: '#00f'.
+        line_width (int): Width of the hover cursor line in pixels. Default: 1.
+
+    Note:
+        See WaveSurfer.js Hover plugin documentation for details:
+        https://wavesurfer.xyz/docs/types/plugins_hover.HoverPluginOptions
+    """
+
+    label_background: str = '#555'
+    label_color: str = '#fff'
+    label_size: int = 11
+    line_color: str = '#00f'
+    line_width: int = 1
 
     def to_js_dict(self) -> Dict:
         """Convert to JavaScript-friendly dictionary with camelCase keys.
