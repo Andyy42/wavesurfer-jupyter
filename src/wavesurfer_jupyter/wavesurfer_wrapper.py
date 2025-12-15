@@ -30,14 +30,21 @@ Example::
 
 import base64
 import dataclasses
+import html
 import io
+import json
 import uuid
 from pathlib import Path
-from typing import Optional, Union
+from typing import List, Optional, Union
 
 from IPython.display import HTML, display
 
-from wavesurfer_jupyter.config import SpectrogramConfig, WaveformConfig
+from wavesurfer_jupyter.config import (
+    RegionConfig,
+    RegionsPluginConfig,
+    SpectrogramConfig,
+    WaveformConfig,
+)
 
 try:
     import numpy as np
@@ -68,13 +75,31 @@ def _dataclass_from_dict(klass, d):
         Instance of klass populated with values from d.
     """
     if isinstance(d, list):
-        (inner,) = klass.__args__
-        return [_dataclass_from_dict(inner, i) for i in d]
+        # Handle List[SomeType] by extracting the inner type
+        if hasattr(klass, '__args__'):
+            (inner,) = klass.__args__
+            return [_dataclass_from_dict(inner, i) for i in d]
+        else:
+            return d
 
     try:
         fieldtypes = {f.name: f.type for f in dataclasses.fields(klass)}
-        return klass(**{f: _dataclass_from_dict(fieldtypes[f], d[f]) for f in d})
-    except:
+        converted = {}
+        for field_name in d:
+            if field_name in fieldtypes:
+                field_type = fieldtypes[field_name]
+                # Handle Optional[List[Type]]
+                if hasattr(field_type, '__origin__'):
+                    if field_type.__origin__ is Union:
+                        # Optional[X] is Union[X, None], get the non-None type
+                        inner_types = [t for t in field_type.__args__ if t is not type(None)]
+                        if inner_types:
+                            field_type = inner_types[0]
+                converted[field_name] = _dataclass_from_dict(field_type, d[field_name])
+            else:
+                converted[field_name] = d[field_name]
+        return klass(**converted)
+    except (TypeError, AttributeError, KeyError):
         return d  # Not a dataclass field
 
 
@@ -87,10 +112,12 @@ class AudioVisualizer:
     Args:
         spectrogram_config (SpectrogramConfig or dict, optional): Configuration for spectrogram display.
         waveform_config (WaveformConfig or dict, optional): Configuration for waveform display.
+        regions_config (RegionsPluginConfig or dict, optional): Configuration for regions display.
 
     Attributes:
         spectrogram_config (SpectrogramConfig): Configuration for the spectrogram display.
         waveform_config (WaveformConfig): Configuration for the waveform display.
+        regions_config (RegionsPluginConfig): Configuration for the regions display.
 
     Example::
 
@@ -110,10 +137,23 @@ class AudioVisualizer:
         ".m4a": "audio/mp4",
     }
 
+    # Default color palette for regions (pleasant blues, greens, purples)
+    _DEFAULT_REGION_COLORS = [
+        "rgba(70, 130, 180, 0.3)",    # Steel Blue
+        "rgba(60, 179, 113, 0.3)",     # Medium Sea Green
+        "rgba(147, 112, 219, 0.3)",    # Medium Purple
+        "rgba(100, 149, 237, 0.3)",    # Cornflower Blue
+        "rgba(72, 209, 204, 0.3)",     # Medium Turquoise
+        "rgba(138, 43, 226, 0.3)",     # Blue Violet
+        "rgba(64, 224, 208, 0.3)",     # Turquoise
+        "rgba(123, 104, 238, 0.3)",    # Medium Slate Blue
+    ]
+
     def __init__(
         self,
         spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
         waveform_config: Optional[Union[WaveformConfig, dict]] = None,
+        regions_config: Optional[Union[RegionsPluginConfig, dict, List[RegionConfig]]] = None,
     ):
         """Initialize the AudioVisualizer.
 
@@ -122,6 +162,11 @@ class AudioVisualizer:
                 Can be a SpectrogramConfig instance or a dict with configuration overrides.
             waveform_config (WaveformConfig or dict, optional): Waveform configuration.
                 Can be a WaveformConfig instance or a dict with configuration overrides.
+            regions_config (RegionsPluginConfig, dict, or List[RegionConfig], optional):
+                Regions configuration. Can be:
+                - A RegionsPluginConfig instance
+                - A dict with configuration overrides
+                - A list of RegionConfig objects (shorthand for common use case)
 
         Raises:
             TypeError: If config arguments are not of the correct type.
@@ -138,6 +183,15 @@ class AudioVisualizer:
                 spectrogram_config={'height': 512, 'frequency_max': 16000},
                 waveform_config={'wave_color': 'rgb(0, 150, 255)'}
             )
+
+        Example with regions::
+
+            from wavesurfer_jupyter import RegionConfig
+            regions = [
+                RegionConfig(start=0.5, end=1.2, content="hello"),
+                RegionConfig(start=1.5, end=2.0, content="world"),
+            ]
+            viz = AudioVisualizer(regions_config=regions)
         """
         # Initialize spectrogram config
         if spectrogram_config is None:
@@ -159,6 +213,19 @@ class AudioVisualizer:
             self.waveform_config: WaveformConfig = _dataclass_from_dict(WaveformConfig, waveform_config)
         else:
             raise TypeError("waveform_config must be WaveformConfig instance or dict")
+
+        # Initialize regions config
+        if regions_config is None:
+            self.regions_config = RegionsPluginConfig()
+        elif isinstance(regions_config, RegionsPluginConfig):
+            self.regions_config = regions_config
+        elif isinstance(regions_config, list):
+            # Shorthand: list of RegionConfig objects
+            self.regions_config = RegionsPluginConfig(regions=regions_config)
+        elif isinstance(regions_config, dict):
+            self.regions_config: RegionsPluginConfig = _dataclass_from_dict(RegionsPluginConfig, regions_config)
+        else:
+            raise TypeError("regions_config must be RegionsPluginConfig instance, dict, or list of RegionConfig")
 
     def display_from_file(self, audio_path: Union[str, Path]) -> HTML:
         """Display waveform and spectrogram from an audio file.
@@ -205,6 +272,7 @@ class AudioVisualizer:
         audio_array: "np.ndarray",
         sample_rate: int = 16_000,
         format: str = "wav",
+        regions: Optional[Union[List[RegionConfig], List[dict]]] = None,
     ) -> HTML:
         """Display waveform and spectrogram from raw audio data.
 
@@ -215,6 +283,9 @@ class AudioVisualizer:
                 appropriate integer range for the bit depth.
             sample_rate (int): Sample rate of the audio in Hz. Default: 16000.
             format (str): Audio format for encoding ('wav', 'flac', 'ogg'). Default: 'wav'.
+            regions (List[RegionConfig] or List[dict], optional): List of region annotations to display.
+                Can be RegionConfig objects or dictionaries with keys: 'start', 'end', 'content'.
+                Example: [{'start': 0.5, 'end': 1.2, 'content': 'word'}]. Default: None.
 
         Returns:
             IPython.display.HTML: HTML object for display in Jupyter notebook.
@@ -230,6 +301,18 @@ class AudioVisualizer:
             viz = AudioVisualizer()
             audio = np.random.randn(16000)  # 1 second of noise
             viz.display_from_array(audio, sample_rate=16000)
+
+        Example with regions::
+
+            import numpy as np
+
+            audio = np.random.randn(16000)
+            regions = [
+                {'start': 0.0, 'end': 0.5, 'content': 'hello'},
+                {'start': 0.5, 'end': 1.0, 'content': 'world'},
+            ]
+            viz = AudioVisualizer()
+            viz.display_from_array(audio, sample_rate=16000, regions=regions)
         """
         if not NUMPY_AVAILABLE:
             raise ImportError("NumPy is required for display_from_array. Install it with: pip install numpy")
@@ -238,7 +321,7 @@ class AudioVisualizer:
             raise ImportError("soundfile is required for display_from_array. Install it with: pip install soundfile")
 
         # Validate array
-        if not isinstance(audio_array, "np.ndarray"):
+        if not NUMPY_AVAILABLE or not isinstance(audio_array, np.ndarray):
             raise ValueError("audio_array must be a NumPy ndarray")
 
         if audio_array.ndim > 2:
@@ -258,12 +341,71 @@ class AudioVisualizer:
         # Get MIME type
         mime_type = self._MIME_TYPES.get(f".{format}", "audio/wav")
 
-        return self._render_visualization(audio_data, mime_type, sample_rate)
+        # Handle regions parameter
+        if regions is not None:
+            # Store original regions config
+            original_regions = self.regions_config.regions if self.regions_config else None
+
+            # Convert regions to RegionConfig if they're dicts
+            region_configs = []
+            for r in regions:
+                if isinstance(r, dict):
+                    region_configs.append(RegionConfig(**r))
+                elif isinstance(r, RegionConfig):
+                    region_configs.append(r)
+                else:
+                    raise TypeError(f"Region must be RegionConfig or dict, got {type(r)}")
+
+            # Temporarily update regions config
+            if self.regions_config is None:
+                self.regions_config = RegionsPluginConfig(regions=region_configs)
+            else:
+                self.regions_config.regions = region_configs
+
+            # Render with regions
+            result = self._render_visualization(audio_data, mime_type, sample_rate)
+
+            # Restore original regions
+            if self.regions_config is not None:
+                self.regions_config.regions = original_regions
+
+            return result
+        else:
+            return self._render_visualization(audio_data, mime_type, sample_rate)
 
     def _get_mime_type(self, audio_path: Path) -> str:
         """Determine MIME type from file extension."""
         suffix = audio_path.suffix.lower()
         return self._MIME_TYPES.get(suffix, "audio/mpeg")
+
+    def _assign_region_colors(self, regions: List[RegionConfig]) -> List[RegionConfig]:
+        """Auto-assign colors to regions that don't have one.
+
+        Args:
+            regions: List of regions to process.
+
+        Returns:
+            List of regions with colors assigned (cycles through default palette).
+        """
+        colored_regions = []
+        for idx, region in enumerate(regions):
+            if region.color is None:
+                # Create a new region with auto-assigned color
+                color_idx = idx % len(self._DEFAULT_REGION_COLORS)
+                colored_region = RegionConfig(
+                    start=region.start,
+                    end=region.end,
+                    content=region.content,
+                    color=self._DEFAULT_REGION_COLORS[color_idx],
+                    drag=region.drag,
+                    resize=region.resize,
+                    channel_idx=region.channel_idx,
+                    id=region.id,
+                )
+                colored_regions.append(colored_region)
+            else:
+                colored_regions.append(region)
+        return colored_regions
 
     def _encode_array_to_bytes(self, audio_array: "np.ndarray", sample_rate: int, format: str) -> bytes:
         """Encode NumPy array to audio file bytes."""
@@ -321,6 +463,72 @@ class AudioVisualizer:
         # Format waveform config entries for inline JavaScript
         waveform_entries: str = ",".join([f"{k}: {self._format_js_value(v)}" for k, v in waveform_js_dict.items()])
 
+        # Process regions
+        has_regions = self.regions_config.regions is not None and len(self.regions_config.regions) > 0
+        regions_js_array = "[]"
+        regions_plugin_config_js = "{}"
+
+        if has_regions:
+            # Auto-assign colors to regions without colors
+            colored_regions = self._assign_region_colors(self.regions_config.regions)
+
+            # Convert regions to JS array
+            regions_dicts = [region.to_js_dict() for region in colored_regions]
+            regions_js_array = json.dumps(regions_dicts)
+
+            # Get regions plugin config (without the regions themselves)
+            regions_plugin_dict = self.regions_config.to_js_dict()
+            regions_plugin_config_js = self._python_dict_to_js_object(regions_plugin_dict)
+
+        # Build regions import and plugin registration if needed
+        regions_import = ""
+        regions_plugin_init = ""
+        regions_add_code = ""
+
+        if has_regions:
+            enable_replay = self.regions_config.enable_region_replay
+            regions_import = "import Regions from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/regions.esm.js';"
+            regions_plugin_init = f"const regionsPlugin = ws.registerPlugin(Regions.create({regions_plugin_config_js}));"
+
+            # Build region replay handler if enabled
+            region_replay_handler = ""
+            if enable_replay:
+                region_replay_handler = """
+                // Add click handler for region replay
+                regionsPlugin.on('region-clicked', (region, e) => {
+                    e.stopPropagation();
+                    region.play();
+                });
+                """
+
+            regions_add_code = f"""
+            // Add regions after audio is loaded
+            ws.on('ready', () => {{
+                const regionsData = {regions_js_array};
+                regionsData.forEach(regionData => {{
+                    const region = regionsPlugin.addRegion(regionData);
+
+                    // Apply text styling if specified
+                    if (region.element) {{
+                        const textEl = region.element.querySelector('[part="region-content"]');
+                        if (textEl) {{
+                            if (regionData.textColor) {{
+                                textEl.style.color = regionData.textColor;
+                            }}
+                            if (regionData.fontSize) {{
+                                textEl.style.fontSize = regionData.fontSize;
+                            }}
+                            if (regionData.fontFamily) {{
+                                textEl.style.fontFamily = regionData.fontFamily;
+                            }}
+                        }}
+                    }}
+                }});
+            }});
+
+            {region_replay_handler}
+            """
+
         html_content = f'''
         <div style="margin-bottom: 10px;">
             <button id="play-{viz_id}" style="padding: 8px 16px; cursor: pointer; border: 1px solid #ccc; border-radius: 4px; background: #f5f5f5;">
@@ -329,65 +537,71 @@ class AudioVisualizer:
             <span id="time-{viz_id}" style="margin-left: 10px; font-family: monospace;">0:00 / 0:00</span>
         </div>
         <div id="{viz_id}" style="width: 100%; border: 1px solid #ddd; border-radius: 4px;"></div>
-        
+
         <script type="module">
             import WaveSurfer from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/wavesurfer.esm.js';
             import Spectrogram from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/spectrogram.esm.js';
-            
+            {regions_import}
+
             // Create WaveSurfer instance
             const ws = WaveSurfer.create({{
                 container: '#{viz_id}',
                 {waveform_entries}
             }});
-            
+
             // Register spectrogram plugin
             ws.registerPlugin(
                 Spectrogram.create({spectrogram_js})
             );
-            
+
+            // Register regions plugin if configured
+            {regions_plugin_init}
+
             // Load audio from base64 data URL
             const audioData = 'data:{mime_type};base64,{audio_data}';
             ws.load(audioData);
-            
+
+            {regions_add_code}
+
             // Play/pause button handler
             const playButton = document.getElementById('play-{viz_id}');
             const timeDisplay = document.getElementById('time-{viz_id}');
-            
+
             playButton.onclick = () => {{
                 ws.playPause();
                 playButton.textContent = ws.isPlaying() ? '⏸ Pause' : '▶ Play';
             }};
-            
+
             // Format time helper
             const formatTime = (t) => {{
                 const mins = Math.floor(t / 60);
                 const secs = Math.floor(t % 60);
                 return `${{mins}}:${{secs.toString().padStart(2, '0')}}`;
             }};
-            
+
             // Update time display during playback
             ws.on('audioprocess', () => {{
                 const current = ws.getCurrentTime();
                 const duration = ws.getDuration();
                 timeDisplay.textContent = `${{formatTime(current)}} / ${{formatTime(duration)}}`;
             }});
-            
+
             // Click on waveform to play
             ws.on('interaction', () => {{
                 ws.play();
                 playButton.textContent = '⏸ Pause';
             }});
-            
+
             // Log spectrogram ready event
             ws.on('spectrogram-ready', () => {{
                 console.log('Spectrogram rendered for {viz_id}');
             }});
-            
+
             // Click on spectrogram to seek
             ws.on('spectrogram-click', (relativeX) => {{
                 ws.setTime(relativeX * ws.getDuration());
             }});
-            
+
             // Reset button text when finished
             ws.on('finish', () => {{
                 playButton.textContent = '▶ Play';
@@ -414,6 +628,7 @@ def display_audio_file(
     audio_path: Union[str, Path],
     spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
     waveform_config: Optional[Union[WaveformConfig, dict]] = None,
+    regions_config: Optional[Union[RegionsPluginConfig, dict, List[RegionConfig]]] = None,
 ) -> HTML:
     """Display audio file with waveform and spectrogram.
 
@@ -421,6 +636,8 @@ def display_audio_file(
         audio_path (str or Path): Path to audio file.
         spectrogram_config (SpectrogramConfig or dict, optional): Custom spectrogram configuration.
         waveform_config (WaveformConfig or dict, optional): Custom waveform configuration.
+        regions_config (RegionsPluginConfig, dict, or List[RegionConfig], optional):
+            Regions configuration.
 
     Returns:
         IPython.display.HTML: HTML object for display in Jupyter notebook.
@@ -434,8 +651,13 @@ def display_audio_file(
         # With custom config
         config = SpectrogramConfig(height=512, frequency_max=16000)
         display_audio_file('speech.wav', spectrogram_config=config)
+
+        # With regions
+        from wavesurfer_jupyter import RegionConfig
+        regions = [RegionConfig(start=0.5, end=1.2, content="hello")]
+        display_audio_file('speech.wav', regions_config=regions)
     """
-    viz = AudioVisualizer(spectrogram_config, waveform_config)
+    viz = AudioVisualizer(spectrogram_config, waveform_config, regions_config)
     html_obj = viz.display_from_file(audio_path)
     display(html_obj)
     return html_obj
@@ -447,6 +669,7 @@ def display_audio_array(
     format: str = "wav",
     spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
     waveform_config: Optional[Union[WaveformConfig, dict]] = None,
+    regions_config: Optional[Union[RegionsPluginConfig, dict, List[RegionConfig]]] = None,
 ) -> HTML:
     """Display audio array with waveform and spectrogram.
 
@@ -456,6 +679,8 @@ def display_audio_array(
         format (str): Audio format for encoding. Default: 'wav'.
         spectrogram_config (SpectrogramConfig or dict, optional): Custom spectrogram configuration.
         waveform_config (WaveformConfig or dict, optional): Custom waveform configuration.
+        regions_config (RegionsPluginConfig, dict, or List[RegionConfig], optional):
+            Regions configuration.
 
     Returns:
         IPython.display.HTML: HTML object for display in Jupyter notebook.
@@ -472,7 +697,200 @@ def display_audio_array(
         wave_config = WaveformConfig(wave_color='rgb(0, 150, 255)')
         display_audio_array(audio, sample_rate=16000, waveform_config=wave_config)
     """
-    viz = AudioVisualizer(spectrogram_config, waveform_config)
+    viz = AudioVisualizer(spectrogram_config, waveform_config, regions_config)
     html_obj = viz.display_from_array(audio_array, sample_rate, format)
     display(html_obj)
     return html_obj
+
+
+def display_audio_with_ctm(
+    audio_path: Union[str, Path],
+    ctm_path: Union[str, Path],
+    file_id: str = None,
+    confidence_threshold: float = 0.0,
+    spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
+    waveform_config: Optional[Union[WaveformConfig, dict]] = None,
+    regions_config: Optional[Union[RegionsPluginConfig, dict]] = None,
+) -> HTML:
+    """Display audio file with word-level regions from a CTM transcript.
+
+    This is a convenience function that combines CTM parsing and audio visualization.
+
+    Args:
+        audio_path (str or Path): Path to audio file.
+        ctm_path (str or Path): Path to CTM (Conversation Time Mark) file.
+        file_id (str, optional): Filter CTM by specific file ID. Default: None (parse all).
+        confidence_threshold (float): Minimum confidence score for words. Default: 0.0.
+        spectrogram_config (SpectrogramConfig or dict, optional): Custom spectrogram configuration.
+        waveform_config (WaveformConfig or dict, optional): Custom waveform configuration.
+        regions_config (RegionsPluginConfig or dict, optional): Additional regions configuration.
+            The regions from the CTM will be added to any regions specified here.
+
+    Returns:
+        IPython.display.HTML: HTML object for display in Jupyter notebook.
+
+    Raises:
+        FileNotFoundError: If audio or CTM file does not exist.
+        ValueError: If CTM file has invalid format.
+
+    Example::
+
+        from wavesurfer_jupyter import display_audio_with_ctm
+
+        display_audio_with_ctm('speech.wav', 'transcript.ctm')
+
+        # With filtering
+        display_audio_with_ctm(
+            'speech.wav',
+            'transcript.ctm',
+            file_id='recording_001',
+            confidence_threshold=0.5
+        )
+
+    Note:
+        CTM format: file-id channel start-time duration word [confidence]
+    """
+    from wavesurfer_jupyter.parsers import parse_ctm
+
+    # Parse CTM file
+    ctm_regions = parse_ctm(ctm_path, file_id=file_id, confidence_threshold=confidence_threshold)
+
+    # Merge with existing regions if provided
+    if regions_config is None:
+        final_regions_config = RegionsPluginConfig(regions=ctm_regions)
+    elif isinstance(regions_config, RegionsPluginConfig):
+        # Merge regions
+        existing_regions = regions_config.regions or []
+        final_regions_config = RegionsPluginConfig(
+            regions=existing_regions + ctm_regions,
+            min_length=regions_config.min_length,
+            max_length=regions_config.max_length,
+            drag_selection=regions_config.drag_selection,
+        )
+    elif isinstance(regions_config, dict):
+        # Convert dict and merge
+        base_config = _dataclass_from_dict(RegionsPluginConfig, regions_config)
+        existing_regions = base_config.regions or []
+        final_regions_config = RegionsPluginConfig(
+            regions=existing_regions + ctm_regions,
+            min_length=base_config.min_length,
+            max_length=base_config.max_length,
+            drag_selection=base_config.drag_selection,
+        )
+    else:
+        raise TypeError("regions_config must be RegionsPluginConfig instance or dict")
+
+    # Display with regions
+    return display_audio_file(
+        audio_path,
+        spectrogram_config=spectrogram_config,
+        waveform_config=waveform_config,
+        regions_config=final_regions_config,
+    )
+
+
+def display_audio_with_json(
+    audio_path: Union[str, Path],
+    json_path: Union[str, Path, dict],
+    start_key: str = "start",
+    end_key: str = "end",
+    text_key: str = "text",
+    segments_key: str = None,
+    spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
+    waveform_config: Optional[Union[WaveformConfig, dict]] = None,
+    regions_config: Optional[Union[RegionsPluginConfig, dict]] = None,
+) -> HTML:
+    """Display audio file with regions from a JSON transcript.
+
+    This is a convenience function that combines JSON parsing and audio visualization.
+    Supports multiple JSON formats including Whisper output.
+
+    Args:
+        audio_path (str or Path): Path to audio file.
+        json_path (str, Path, or dict): Path to JSON transcript file or pre-loaded dict.
+        start_key (str): JSON key for start time. Default: "start".
+        end_key (str): JSON key for end time. Default: "end".
+        text_key (str): JSON key for text content. Default: "text".
+        segments_key (str, optional): JSON key containing segments array.
+            If None, auto-detects common keys. Default: None.
+        spectrogram_config (SpectrogramConfig or dict, optional): Custom spectrogram configuration.
+        waveform_config (WaveformConfig or dict, optional): Custom waveform configuration.
+        regions_config (RegionsPluginConfig or dict, optional): Additional regions configuration.
+            The regions from JSON will be added to any regions specified here.
+
+    Returns:
+        IPython.display.HTML: HTML object for display in Jupyter notebook.
+
+    Raises:
+        FileNotFoundError: If audio or JSON file does not exist.
+        ValueError: If JSON structure is invalid or required keys are missing.
+
+    Example::
+
+        from wavesurfer_jupyter import display_audio_with_json
+
+        # Simple JSON array
+        display_audio_with_json('speech.wav', 'transcript.json')
+
+        # Whisper format
+        display_audio_with_json('speech.wav', 'whisper_output.json', segments_key='segments')
+
+        # Custom key names
+        display_audio_with_json(
+            'speech.wav',
+            'custom.json',
+            start_key='begin_time',
+            end_key='finish_time',
+            text_key='word'
+        )
+
+        # Pre-loaded dictionary
+        data = {"segments": [{"start": 0, "end": 1, "text": "hello"}]}
+        display_audio_with_json('speech.wav', data, segments_key='segments')
+
+    Note:
+        Supports nested JSON structures and auto-detects common segment keys.
+    """
+    from wavesurfer_jupyter.parsers import parse_json_transcript
+
+    # Parse JSON file
+    json_regions = parse_json_transcript(
+        json_path,
+        start_key=start_key,
+        end_key=end_key,
+        text_key=text_key,
+        segments_key=segments_key,
+    )
+
+    # Merge with existing regions if provided
+    if regions_config is None:
+        final_regions_config = RegionsPluginConfig(regions=json_regions)
+    elif isinstance(regions_config, RegionsPluginConfig):
+        # Merge regions
+        existing_regions = regions_config.regions or []
+        final_regions_config = RegionsPluginConfig(
+            regions=existing_regions + json_regions,
+            min_length=regions_config.min_length,
+            max_length=regions_config.max_length,
+            drag_selection=regions_config.drag_selection,
+        )
+    elif isinstance(regions_config, dict):
+        # Convert dict and merge
+        base_config = _dataclass_from_dict(RegionsPluginConfig, regions_config)
+        existing_regions = base_config.regions or []
+        final_regions_config = RegionsPluginConfig(
+            regions=existing_regions + json_regions,
+            min_length=base_config.min_length,
+            max_length=base_config.max_length,
+            drag_selection=base_config.drag_selection,
+        )
+    else:
+        raise TypeError("regions_config must be RegionsPluginConfig instance or dict")
+
+    # Display with regions
+    return display_audio_file(
+        audio_path,
+        spectrogram_config=spectrogram_config,
+        waveform_config=waveform_config,
+        regions_config=final_regions_config,
+    )

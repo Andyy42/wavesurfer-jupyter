@@ -129,6 +129,18 @@ viz.display_from_file('audio.wav')
 | `normalize` | bool | True | Normalize waveform amplitude |
 | `responsive` | bool | True | Responsive to container width |
 
+### RegionsPluginConfig
+
+
+#### CTM file format
+
+CTM format:
+
+```
+<utterance-id> <channel> <start-time> <duration> <word>
+```
+Where we do not differentiate between channels in current version. 
+ 
 ## Requirements
 
 - Python >= 3.9

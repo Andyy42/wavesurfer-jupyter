@@ -1,7 +1,7 @@
 """Configuration dataclasses for WaveSurfer visualization."""
 
 from dataclasses import dataclass, asdict
-from typing import Dict, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 
 @dataclass
@@ -112,6 +112,130 @@ class WaveformConfig:
                 word.capitalize() if i > 0 else word
                 for i, word in enumerate(key.split('_'))
             )
+            config_dict[js_key] = value
+
+        return config_dict
+
+
+@dataclass
+class RegionConfig:
+    """Configuration for a single region annotation.
+
+    Regions represent time-based annotations on the audio waveform, such as words,
+    segments, or other time-aligned data.
+
+    Args:
+        start (float): Start time of the region in seconds.
+        end (float): End time of the region in seconds.
+        content (str, optional): Text content/label for the region (e.g., word, transcript).
+            Will be HTML-escaped for security. Default: None.
+        color (str, optional): Background color for the region (CSS color).
+            If None, a color will be auto-assigned from the default palette. Default: None.
+        drag (bool): Whether the region can be dragged. Default: False.
+        resize (bool): Whether the region can be resized. Default: False.
+        channel_idx (int, optional): Audio channel index for multi-channel audio.
+            If None, region spans all channels. Default: None.
+        id (str, optional): Unique identifier for the region. If None, one will be auto-generated.
+            Default: None.
+        text_color (str, optional): Color for the region text label (CSS color).
+            Default: 'white'.
+        font_size (str, optional): Font size for the region text (CSS size, e.g., '12px', '1em').
+            Default: None (uses WaveSurfer.js default).
+        font_family (str, optional): Font family for the region text (CSS font-family).
+            Default: None (uses WaveSurfer.js default).
+
+    Note:
+        See WaveSurfer.js Regions plugin documentation for details:
+        https://wavesurfer.xyz/docs/types/plugins_regions.RegionParams
+    """
+
+    start: float
+    end: float
+    content: Optional[str] = None
+    color: Optional[str] = None
+    drag: bool = False
+    resize: bool = False
+    channel_idx: Optional[int] = None
+    id: Optional[str] = None
+    text_color: str = 'white'
+    font_size: Optional[str] = None
+    font_family: Optional[str] = None
+
+    def to_js_dict(self) -> Dict:
+        """Convert to JavaScript-friendly dictionary with camelCase keys.
+
+        Returns:
+            dict: Configuration dictionary with camelCase keys for JavaScript.
+                None values are excluded from the output.
+        """
+        config_dict = {}
+        for key, value in asdict(self).items():
+            # Skip None values - let WaveSurfer.js use its defaults
+            if value is None:
+                continue
+
+            # Convert snake_case to camelCase for JavaScript
+            if key == 'channel_idx':
+                js_key = 'channelIdx'
+            else:
+                js_key = ''.join(
+                    word.capitalize() if i > 0 else word
+                    for i, word in enumerate(key.split('_'))
+                )
+            config_dict[js_key] = value
+
+        return config_dict
+
+
+@dataclass
+class RegionsPluginConfig:
+    """Configuration for the WaveSurfer.js Regions plugin.
+
+    Args:
+        regions (List[RegionConfig], optional): List of regions to display.
+            Default: None (empty list).
+        min_length (float, optional): Minimum length of a region in seconds. Default: None.
+        max_length (float, optional): Maximum length of a region in seconds. Default: None.
+        drag_selection (bool): Enable creating regions by dragging on the waveform.
+            Default: False.
+        enable_region_replay (bool): Add a checkbox to each region to enable replay of that region.
+            When enabled, clicking a region will play only that region's audio. Default: True.
+
+    Note:
+        See WaveSurfer.js Regions plugin documentation for details:
+        https://wavesurfer.xyz/docs/types/plugins_regions.RegionsPluginOptions
+    """
+
+    regions: Optional[List[RegionConfig]] = None
+    min_length: Optional[float] = None
+    max_length: Optional[float] = None
+    drag_selection: bool = False
+    enable_region_replay: bool = True
+
+    def to_js_dict(self) -> Dict:
+        """Convert to JavaScript-friendly dictionary with camelCase keys.
+
+        Returns:
+            dict: Configuration dictionary with camelCase keys for JavaScript.
+                Regions are converted to their dictionary representation.
+                None values and False booleans are excluded.
+        """
+        config_dict = {}
+        for key, value in asdict(self).items():
+            # Skip None values and False booleans (use WaveSurfer.js defaults)
+            if value is None or value is False:
+                continue
+
+            # Convert snake_case to camelCase for JavaScript
+            js_key = ''.join(
+                word.capitalize() if i > 0 else word
+                for i, word in enumerate(key.split('_'))
+            )
+
+            # Don't include regions in the plugin config - they're added separately
+            if key == 'regions':
+                continue
+
             config_dict[js_key] = value
 
         return config_dict
