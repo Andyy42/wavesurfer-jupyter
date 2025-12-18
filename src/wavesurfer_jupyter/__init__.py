@@ -6,6 +6,8 @@ regions and transcript annotations.
 """
 
 from wavesurfer_jupyter.config import (
+    CustomPlotConfig,
+    CustomPlotsConfig,
     HoverConfig,
     RegionConfig,
     RegionsPluginConfig,
@@ -33,6 +35,8 @@ __all__ = [
     # Core visualizer
     "AudioVisualizer",
     # Configuration classes
+    "CustomPlotConfig",
+    "CustomPlotsConfig",
     "HoverConfig",
     "RegionConfig",
     "RegionsPluginConfig",

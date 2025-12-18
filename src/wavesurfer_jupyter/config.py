@@ -3,6 +3,13 @@
 from dataclasses import asdict, dataclass
 from typing import Literal, Optional
 
+# Check for numpy availability
+try:
+    import numpy as np
+    NUMPY_AVAILABLE = True
+except ImportError:
+    NUMPY_AVAILABLE = False
+
 
 def _snake_to_camel_case(snake_str: str) -> str:
     """Convert snake_case string to camelCase.
@@ -350,3 +357,163 @@ class RegionsPluginConfig:
             skip_none=True,
             skip_false=True
         )
+
+
+@dataclass
+class CustomPlotConfig:
+    """Configuration for a single custom time-series plot overlay.
+
+    Overlays numerical data (e.g., pitch, energy, features) above the waveform.
+    Data is provided as numpy arrays with timestamps.
+
+    Args:
+        times (np.ndarray): 1D array of time points in seconds.
+        values (np.ndarray): 1D array of corresponding values at each time point.
+            Must have the same length as times.
+        height (int): Height of the plot canvas in pixels. Default: 80.
+        label (str, optional): Label for the plot (displayed on the left). Default: None.
+        line_color (str): Color of the plot line (CSS color). Default: 'rgb(50, 150, 250)'.
+        line_width (int): Width of the plot line in pixels. Default: 2.
+        fill_color (str, optional): Fill color under the line (CSS color with alpha).
+            If None, no fill is applied. Default: 'rgba(50, 150, 250, 0.2)'.
+        background_color (str): Background color of the plot (CSS color). Default: 'rgba(255, 255, 255, 0.8)'.
+        show_grid (bool): Whether to show horizontal grid lines. Default: True.
+        grid_color (str): Color of grid lines (CSS color). Default: 'rgba(0, 0, 0, 0.1)'.
+        show_y_axis (bool): Whether to show Y-axis values. Default: True.
+        y_axis_label_color (str): Color of Y-axis labels. Default: 'rgba(0, 0, 0, 0.7)'.
+        y_min (float, optional): Minimum Y-axis value. If None, auto-scales. Default: None.
+        y_max (float, optional): Maximum Y-axis value. If None, auto-scales. Default: None.
+        normalize (bool): Whether to normalize values to [0, 1]. Default: False.
+
+    Note:
+        The plot will be synchronized with WaveSurfer zoom/scroll events.
+        Data arrays are serialized to JSON for passing to JavaScript.
+        Lines are drawn with interpolation between data points by default.
+
+    Example::
+
+        import numpy as np
+        from wavesurfer_jupyter import CustomPlotConfig
+
+        # Create pitch contour data
+        times = np.linspace(0, 2.0, 100)
+        pitch = 200 + 50 * np.sin(2 * np.pi * times)
+
+        plot = CustomPlotConfig(
+            times=times,
+            values=pitch,
+            label="Pitch (Hz)",
+            line_color='rgb(0, 100, 200)',
+            height=100,
+        )
+    """
+
+    times: "np.ndarray"
+    values: "np.ndarray"
+    height: int = 80
+    label: Optional[str] = None
+    line_color: str = 'rgb(50, 150, 250)'
+    line_width: int = 2
+    fill_color: Optional[str] = 'rgba(50, 150, 250, 0.2)'
+    background_color: str = 'rgba(255, 255, 255, 0.8)'
+    show_grid: bool = True
+    grid_color: str = 'rgba(0, 0, 0, 0.1)'
+    show_y_axis: bool = True
+    y_axis_label_color: str = 'rgba(0, 0, 0, 0.7)'
+    y_min: Optional[float] = None
+    y_max: Optional[float] = None
+    normalize: bool = False
+
+    def __post_init__(self):
+        """Validate that times and values arrays have matching lengths."""
+        if not NUMPY_AVAILABLE:
+            raise ImportError("NumPy is required for CustomPlotConfig")
+
+        if len(self.times) != len(self.values):
+            raise ValueError(
+                f"times and values must have same length, got {len(self.times)} and {len(self.values)}"
+            )
+
+        if len(self.times) == 0:
+            raise ValueError("times and values arrays cannot be empty")
+
+    def to_js_dict(self) -> dict:
+        """Convert to JavaScript-friendly dictionary with JSON-serializable arrays.
+
+        Returns:
+            dict: Configuration dictionary with camelCase keys and serialized arrays.
+        """
+        # Serialize numpy arrays to lists
+        times_list = self.times.tolist()
+        values_list = self.values.tolist()
+
+        # Create base dict without numpy arrays
+        base_dict = {
+            'times': times_list,
+            'values': values_list,
+            'height': self.height,
+            'label': self.label,
+            'lineColor': self.line_color,
+            'lineWidth': self.line_width,
+            'fillColor': self.fill_color,
+            'backgroundColor': self.background_color,
+            'showGrid': self.show_grid,
+            'gridColor': self.grid_color,
+            'showYAxis': self.show_y_axis,
+            'yAxisLabelColor': self.y_axis_label_color,
+            'yMin': self.y_min,
+            'yMax': self.y_max,
+            'normalize': self.normalize,
+        }
+
+        # Remove None values (except for times and values)
+        return {k: v for k, v in base_dict.items() if v is not None or k in ('times', 'values')}
+
+
+@dataclass
+class CustomPlotsConfig:
+    """Configuration for multiple custom plot overlays.
+
+    Manages a collection of custom plots stacked vertically above the waveform.
+
+    Args:
+        plots (List[CustomPlotConfig]): List of plot configurations to display.
+            Plots are rendered from top to bottom in the order provided.
+        spacing (int): Vertical spacing between plots in pixels. Default: 5.
+
+    Example::
+
+        import numpy as np
+        from wavesurfer_jupyter import CustomPlotConfig, CustomPlotsConfig
+
+        # Create pitch contour data
+        times = np.linspace(0, 2.0, 100)
+        pitch = 200 + 50 * np.sin(2 * np.pi * times)
+
+        # Create energy envelope data
+        energy = 0.5 + 0.3 * np.sin(2 * np.pi * 0.5 * times)
+
+        plots_config = CustomPlotsConfig(plots=[
+            CustomPlotConfig(times=times, values=pitch, label="Pitch (Hz)", line_color='blue'),
+            CustomPlotConfig(times=times, values=energy, label="Energy", line_color='red'),
+        ])
+    """
+
+    plots: list[CustomPlotConfig]
+    spacing: int = 5
+
+    def __post_init__(self):
+        """Validate that plots list is not empty."""
+        if not self.plots:
+            raise ValueError("plots list cannot be empty")
+
+    def to_js_dict(self) -> dict:
+        """Convert to JavaScript-friendly dictionary.
+
+        Returns:
+            dict: Configuration with serialized plot data.
+        """
+        return {
+            'plots': [plot.to_js_dict() for plot in self.plots],
+            'spacing': self.spacing,
+        }

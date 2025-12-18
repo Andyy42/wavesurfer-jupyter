@@ -10,6 +10,7 @@ WaveSurfer Jupyter provides an easy-to-use interface for visualizing audio files
 
 - **Interactive Waveforms**: Display audio with playback controls
 - **Spectrograms**: Visualize frequency content over time
+- **Custom Plot Overlays**: Overlay time-series data (pitch, energy, features) above waveform
 - **Regions Support**: Annotate and visualize time-based regions (words, segments, etc.)
 - **Scrollable Waveforms**: Navigate long audio files with zoom and scroll
 - **Timeline Plugin**: Display time markers for easy navigation
@@ -171,6 +172,43 @@ viz = AudioVisualizer(waveform_config=wave_config)
 viz.display_from_file('long_audio.wav')
 ```
 
+### Custom Plot Overlays
+
+Overlay time-series numerical data (pitch, energy, or other features) above the waveform:
+
+```python
+import numpy as np
+from wavesurfer_jupyter import AudioVisualizer, CustomPlotConfig
+
+# Create sample data
+times = np.linspace(0, 2.0, 100)
+pitch = 200 + 50 * np.sin(2 * np.pi * times)
+
+# Configure plot
+plot = CustomPlotConfig(
+    times=times,
+    values=pitch,
+    label="Pitch (Hz)",
+    line_color='rgb(0, 100, 200)',
+    fill_color='rgba(0, 100, 200, 0.2)',
+    height=100,
+)
+
+# Display with overlay
+viz = AudioVisualizer(custom_plots_config=[plot])
+viz.display_from_array(audio, sample_rate=16000)
+```
+
+You can overlay multiple plots by providing a list:
+
+```python
+plots = [
+    CustomPlotConfig(times=times, values=pitch, label="Pitch (Hz)"),
+    CustomPlotConfig(times=times, values=energy, label="Energy", normalize=True),
+]
+viz = AudioVisualizer(custom_plots_config=plots)
+```
+
 ## Configuration Options
 
 ### SpectrogramConfig
@@ -239,8 +277,35 @@ viz.display_from_file('long_audio.wav')
 | `label_background` | str | '#555' | Background color of hover label |
 | `label_color` | str | '#fff' | Text color of hover label |
 | `line_color` | str | '#00f' | Color of hover cursor line |
-| `line_width` | int | 1 | Width of hover cursor line | 
- 
+| `line_width` | int | 1 | Width of hover cursor line |
+
+### CustomPlotConfig
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `times` | np.ndarray | Required | 1D array of time points in seconds |
+| `values` | np.ndarray | Required | 1D array of values (same length as times) |
+| `height` | int | 80 | Height of plot in pixels |
+| `label` | str | None | Label displayed on the plot |
+| `line_color` | str | 'rgb(50, 150, 250)' | Color of the plot line |
+| `line_width` | int | 2 | Width of the plot line in pixels |
+| `fill_color` | str | 'rgba(50, 150, 250, 0.2)' | Fill color under the line |
+| `background_color` | str | 'rgba(255, 255, 255, 0.8)' | Background color of plot |
+| `show_grid` | bool | True | Show horizontal grid lines |
+| `grid_color` | str | 'rgba(0, 0, 0, 0.1)' | Color of grid lines |
+| `show_y_axis` | bool | True | Show Y-axis values |
+| `y_axis_label_color` | str | 'rgba(0, 0, 0, 0.7)' | Color of Y-axis labels |
+| `y_min` | float | None | Minimum Y-axis value (auto-scales if None) |
+| `y_max` | float | None | Maximum Y-axis value (auto-scales if None) |
+| `normalize` | bool | False | Normalize values to [0, 1] |
+
+### CustomPlotsConfig
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `plots` | list | Required | List of CustomPlotConfig objects |
+| `spacing` | int | 5 | Vertical spacing between plots in pixels |
+
 ## API Reference
 
 ### Convenience Functions

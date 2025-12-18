@@ -4,9 +4,8 @@ This test suite covers:
 1. SimpleRegion dataclass
 2. Region validation functions
 3. normalize_regions function with all supported formats
-4. regions_from_audio_array function
-5. regions_from_preloaded_data function
-6. Edge cases and error handling
+4. regions_from_preloaded_data function
+5. Edge cases and error handling
 """
 
 import pytest
@@ -14,7 +13,6 @@ import pytest
 from wavesurfer_jupyter import RegionConfig, SimpleRegion
 from wavesurfer_jupyter.region_utils import (
     normalize_regions,
-    regions_from_audio_array,
     regions_from_preloaded_data,
     validate_region_boundaries,
     validate_region_id,
@@ -369,37 +367,6 @@ class TestNormalizeRegionsEdgeCases:
         assert len(normalized) == 1
         assert normalized[0].start == 3600.0
         assert normalized[0].end == 7200.0
-
-
-# ============================================================================
-# Test regions_from_audio_array
-# ============================================================================
-
-
-class TestRegionsFromAudioArray:
-    """Tests for regions_from_audio_array function."""
-
-    def test_regions_from_audio_array_tuples(self):
-        """Test regions_from_audio_array with tuples."""
-        regions = [(0.0, 0.5, "seg1"), (0.5, 1.0, "seg2")]
-        result = regions_from_audio_array(regions)
-
-        assert len(result) == 2
-        assert all(isinstance(r, RegionConfig) for r in result)
-        assert result[0].id_ == "seg1"
-
-    def test_regions_from_audio_array_validation(self):
-        """Test that validation is applied by default."""
-        regions = [(-0.5, 1.0, "test")]
-        with pytest.raises(ValueError, match="negative start time"):
-            regions_from_audio_array(regions)
-
-    def test_regions_from_audio_array_no_validation(self):
-        """Test disabling validation."""
-        regions = [(1.0, 0.5, "test")]
-        result = regions_from_audio_array(regions, validate=False)
-        assert len(result) == 1
-
 
 # ============================================================================
 # Test regions_from_preloaded_data

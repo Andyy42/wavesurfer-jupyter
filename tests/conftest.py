@@ -223,3 +223,23 @@ def sample_json_custom_keys(tmp_path) -> Path:
     ]
     json_path.write_text(json.dumps(data))
     return json_path
+
+
+@pytest.fixture
+def sample_custom_plot():
+    """Fixture providing a sample custom plot config.
+
+    Returns:
+        CustomPlotConfig: Sample plot configuration.
+    """
+    from wavesurfer_jupyter import CustomPlotConfig  # Local import to avoid circular dep
+
+    times = np.linspace(0, 1.0, 100)
+    values = 200 + 50 * np.sin(2 * np.pi * 2 * times)
+
+    return CustomPlotConfig(
+        times=times,
+        values=values,
+        label="Test Plot",
+        line_color='rgb(0, 100, 200)',
+    )

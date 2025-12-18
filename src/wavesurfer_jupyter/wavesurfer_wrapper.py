@@ -39,6 +39,8 @@ from typing import TYPE_CHECKING, Any, Optional, TypeVar, Union
 from IPython.display import HTML, display
 
 from wavesurfer_jupyter.config import (
+    CustomPlotConfig,
+    CustomPlotsConfig,
     HoverConfig,
     RegionConfig,
     RegionsPluginConfig,
@@ -191,6 +193,38 @@ class AudioVisualizer:
             valid_types += f" or list of {RegionConfig.__name__}"
         raise TypeError(f"{config_name.replace('Config', '').lower()}_config must be {valid_types}")
 
+    @staticmethod
+    def _init_config_custom_plots(
+        config: Union[CustomPlotsConfig, dict, list[CustomPlotConfig], None]
+    ) -> Optional[CustomPlotsConfig]:
+        """Initialize custom plots configuration from various input types.
+
+        Args:
+            config: Configuration input (None, CustomPlotsConfig, dict, or list).
+
+        Returns:
+            CustomPlotsConfig instance or None.
+
+        Raises:
+            TypeError: If config type is invalid.
+        """
+        if config is None:
+            return None
+
+        if isinstance(config, CustomPlotsConfig):
+            return config
+
+        if isinstance(config, list):
+            # List of CustomPlotConfig objects
+            return CustomPlotsConfig(plots=config)
+
+        if isinstance(config, dict):
+            return _dataclass_from_dict(CustomPlotsConfig, config)
+
+        raise TypeError(
+            "custom_plots_config must be CustomPlotsConfig instance, dict, or list of CustomPlotConfig"
+        )
+
     def __init__(
         self,
         spectrogram_config: Optional[Union[SpectrogramConfig, dict]] = None,
@@ -198,6 +232,7 @@ class AudioVisualizer:
         regions_config: Optional[Union[RegionsPluginConfig, dict, list[RegionConfig]]] = None,
         timeline_config: Optional[Union[TimelineConfig, dict]] = None,
         hover_config: Optional[Union[HoverConfig, dict]] = None,
+        custom_plots_config: Optional[Union[CustomPlotsConfig, dict, list[CustomPlotConfig]]] = None,
     ):
         """Initialize the AudioVisualizer.
 
@@ -213,6 +248,13 @@ class AudioVisualizer:
                 - A list of RegionConfig objects (shorthand for common use case)
             timeline_config (TimelineConfig or dict, optional): Timeline configuration.
                 Can be a TimelineConfig instance or a dict with configuration overrides.
+            hover_config (HoverConfig or dict, optional): Hover plugin configuration.
+                Can be a HoverConfig instance or a dict with configuration overrides.
+            custom_plots_config (CustomPlotsConfig, dict, or List[CustomPlotConfig], optional):
+                Custom plot overlays configuration. Can be:
+                - A CustomPlotsConfig instance
+                - A dict with configuration overrides
+                - A list of CustomPlotConfig objects (shorthand for common use case)
 
         Raises:
             TypeError: If config arguments are not of the correct type.
@@ -244,6 +286,7 @@ class AudioVisualizer:
         self.regions_config = self._init_config(regions_config, RegionsPluginConfig, allow_list=True)
         self.timeline_config = self._init_config(timeline_config, TimelineConfig)
         self.hover_config = self._init_config(hover_config, HoverConfig)
+        self.custom_plots_config = self._init_config_custom_plots(custom_plots_config)
 
     def display_from_file(self, audio_path: Union[str, Path]) -> HTML:
         """Display waveform and spectrogram from an audio file.
@@ -740,6 +783,229 @@ class AudioVisualizer:
         time_style = "margin-left: 10px; font-family: monospace;"
         viz_style = "width: 100%; border: 1px solid #ddd; border-radius: 4px; background-color: transparent;"
 
+        # Build custom plots HTML and JavaScript
+        custom_plots_html = ""
+        custom_plots_js = ""
+
+        if self.custom_plots_config is not None:
+            plots_config = self.custom_plots_config
+
+            # Generate HTML for plot containers
+            plots_containers = []
+            for idx, plot in enumerate(plots_config.plots):
+                plot_id = f"{viz_id}-plot-{idx}"
+                margin_top = plots_config.spacing if idx > 0 else 0
+
+                plot_style = (
+                    f"width: 100%; height: {plot.height}px; "
+                    f"margin-top: {margin_top}px; margin-bottom: 5px; "
+                    f"border: 1px solid #ddd; border-radius: 4px; "
+                    f"background-color: {plot.background_color}; "
+                    f"position: relative;"
+                )
+
+                label_html = ""
+                if plot.label:
+                    label_style = (
+                        "position: absolute; left: 5px; top: 5px; "
+                        f"color: {plot.y_axis_label_color}; "
+                        "font-family: sans-serif; font-size: 12px; "
+                        "font-weight: bold; background: rgba(255, 255, 255, 0.7); "
+                        "padding: 2px 5px; border-radius: 3px; z-index: 10;"
+                    )
+                    label_html = f'<div style="{label_style}">{plot.label}</div>'
+
+                plot_html = f'''
+            <div style="{plot_style}">
+                {label_html}
+                <canvas id="{plot_id}" style="width: 100%; height: 100%; display: block;"></canvas>
+            </div>
+            '''
+                plots_containers.append(plot_html)
+
+            custom_plots_html = "\n".join(plots_containers)
+
+            # Generate JavaScript data embedding and rendering code
+            plots_data = plots_config.to_js_dict()
+            plots_data_json = json.dumps(plots_data)
+
+            custom_plots_js = f'''
+            // Custom plots rendering
+            const customPlotsData = {plots_data_json};
+
+            const customPlots = customPlotsData.plots.map((plotData, plotIdx) => {{
+                const canvas = document.getElementById('{viz_id}-plot-' + plotIdx);
+                if (!canvas) return null;
+
+                const ctx = canvas.getContext('2d');
+
+                // Set canvas resolution to match display size
+                const updateCanvasSize = () => {{
+                    const rect = canvas.getBoundingClientRect();
+                    canvas.width = rect.width * window.devicePixelRatio;
+                    canvas.height = rect.height * window.devicePixelRatio;
+                    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+                }};
+                updateCanvasSize();
+
+                // Calculate Y-axis range
+                let yMin = plotData.yMin;
+                let yMax = plotData.yMax;
+
+                if (plotData.normalize) {{
+                    yMin = 0;
+                    yMax = 1;
+                }} else if (yMin === undefined || yMax === undefined) {{
+                    // Auto-scale
+                    yMin = Math.min(...plotData.values);
+                    yMax = Math.max(...plotData.values);
+                    const range = yMax - yMin;
+                    const padding = range * 0.1;
+                    yMin -= padding;
+                    yMax += padding;
+                }}
+
+                const drawPlot = (startTime, endTime) => {{
+                    const rect = canvas.getBoundingClientRect();
+                    const width = rect.width;
+                    const height = rect.height;
+
+                    // Clear canvas
+                    ctx.clearRect(0, 0, width, height);
+
+                    // Filter data to visible time range
+                    const visibleIndices = [];
+                    for (let i = 0; i < plotData.times.length; i++) {{
+                        if (plotData.times[i] >= startTime && plotData.times[i] <= endTime) {{
+                            visibleIndices.push(i);
+                        }}
+                    }}
+
+                    if (visibleIndices.length === 0) return;
+
+                    // Draw grid if enabled
+                    if (plotData.showGrid) {{
+                        ctx.strokeStyle = plotData.gridColor;
+                        ctx.lineWidth = 1;
+                        const numLines = 5;
+                        for (let i = 0; i <= numLines; i++) {{
+                            const y = (height / numLines) * i;
+                            ctx.beginPath();
+                            ctx.moveTo(0, y);
+                            ctx.lineTo(width, y);
+                            ctx.stroke();
+                        }}
+                    }}
+
+                    // Draw Y-axis labels if enabled
+                    if (plotData.showYAxis) {{
+                        ctx.fillStyle = plotData.yAxisLabelColor;
+                        ctx.font = '10px sans-serif';
+                        ctx.textAlign = 'right';
+
+                        const labelValues = [yMax, (yMax + yMin) / 2, yMin];
+                        const labelPositions = [15, height / 2, height - 5];
+
+                        labelValues.forEach((value, idx) => {{
+                            ctx.fillText(value.toFixed(2), width - 5, labelPositions[idx]);
+                        }});
+                    }}
+
+                    // Normalize values if requested
+                    let values = plotData.values;
+                    if (plotData.normalize) {{
+                        const min = Math.min(...values);
+                        const max = Math.max(...values);
+                        const range = max - min;
+                        values = values.map(v => (v - min) / range);
+                    }}
+
+                    // Map time and value to canvas coordinates
+                    const mapX = (time) => ((time - startTime) / (endTime - startTime)) * width;
+                    const mapY = (value) => height - ((value - yMin) / (yMax - yMin)) * height;
+
+                    // Draw fill if specified
+                    if (plotData.fillColor) {{
+                        ctx.fillStyle = plotData.fillColor;
+                        ctx.beginPath();
+                        ctx.moveTo(mapX(plotData.times[visibleIndices[0]]), height);
+
+                        for (const i of visibleIndices) {{
+                            ctx.lineTo(mapX(plotData.times[i]), mapY(values[i]));
+                        }}
+
+                        ctx.lineTo(mapX(plotData.times[visibleIndices[visibleIndices.length - 1]]), height);
+                        ctx.closePath();
+                        ctx.fill();
+                    }}
+
+                    // Draw line
+                    ctx.strokeStyle = plotData.lineColor;
+                    ctx.lineWidth = plotData.lineWidth;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.beginPath();
+
+                    const firstIdx = visibleIndices[0];
+                    ctx.moveTo(mapX(plotData.times[firstIdx]), mapY(values[firstIdx]));
+
+                    for (const i of visibleIndices) {{
+                        ctx.lineTo(mapX(plotData.times[i]), mapY(values[i]));
+                    }}
+
+                    ctx.stroke();
+                }};
+
+                return {{ canvas, drawPlot, plotData }};
+            }});
+
+            // Function to redraw all custom plots
+            const redrawCustomPlots = () => {{
+                if (!ws.getDuration()) return;
+
+                const duration = ws.getDuration();
+                let startTime = 0;
+                let endTime = duration;
+
+                // If scrollable, get visible time range
+                if ({str(is_scrollable).lower()}) {{
+                    const waveformWrapper = ws.getWrapper();
+                    if (waveformWrapper) {{
+                        const scrollLeft = waveformWrapper.scrollLeft;
+                        const scrollWidth = waveformWrapper.scrollWidth;
+                        const clientWidth = waveformWrapper.clientWidth;
+
+                        startTime = (scrollLeft / scrollWidth) * duration;
+                        endTime = ((scrollLeft + clientWidth) / scrollWidth) * duration;
+                    }}
+                }}
+
+                customPlots.forEach(plot => {{
+                    if (plot) plot.drawPlot(startTime, endTime);
+                }});
+            }};
+
+            // Redraw on various events
+            ws.on('decode', redrawCustomPlots);
+            ws.on('zoom', redrawCustomPlots);
+            ws.on('scroll', redrawCustomPlots);
+            ws.on('redraw', redrawCustomPlots);
+
+            // Handle window resize
+            window.addEventListener('resize', () => {{
+                customPlots.forEach(plot => {{
+                    if (plot) {{
+                        const rect = plot.canvas.getBoundingClientRect();
+                        plot.canvas.width = rect.width * window.devicePixelRatio;
+                        plot.canvas.height = rect.height * window.devicePixelRatio;
+                        const ctx = plot.canvas.getContext('2d');
+                        ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+                    }}
+                }});
+                redrawCustomPlots();
+            }});
+            '''
+
         html_content = f'''
         <div style="{controls_style}">
             <button id="play-{viz_id}" style="{button_style}">
@@ -749,6 +1015,8 @@ class AudioVisualizer:
             {replay_checkbox_html}
             {zoom_control_html}
         </div>
+
+        {custom_plots_html}
 
         <div id="{viz_id}" style="{viz_style}"></div>
 
@@ -784,6 +1052,8 @@ class AudioVisualizer:
             ws.load(audioData);
 
             {regions_add_code}
+
+            {custom_plots_js}
 
             // Play/pause button handler
             const playButton = document.getElementById('play-{viz_id}');
@@ -928,6 +1198,7 @@ def display_audio_array(
     display(html_obj)
     return html_obj
 
+## Display audio with .lab file format (audacity)
 
 def display_audio_with_ctm(
     audio_path: Union[str, Path],
