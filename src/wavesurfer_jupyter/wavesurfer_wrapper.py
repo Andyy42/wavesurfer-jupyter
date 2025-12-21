@@ -612,14 +612,7 @@ class AudioVisualizer:
                 // Handle region playback end
                 regionsPlugin.on('region-out', (region) => {
                     if (isReplayingRegion && replayEnabled && activeRegion === region) {
-                        // Replay the region if replay is enabled
-                        setTimeout(() => {
-                            if (replayEnabled && activeRegion === region && ws.isPlaying()) {
-                                region.play();
-                            } else {
-                                isReplayingRegion = false;
-                            }
-                        }, 200);  // 200ms delay to prevent glitches and allow proper buffer reset
+                        region.play();
                     }
                 });
 
