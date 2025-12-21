@@ -619,9 +619,7 @@ class AudioVisualizer:
                             } else {
                                 isReplayingRegion = false;
                             }
-                        }, 10);
-                    } else {
-                        isReplayingRegion = false;
+                        }, 200);  // 200ms delay to prevent glitches and allow proper buffer reset
                     }
                 });
 
@@ -697,25 +695,24 @@ class AudioVisualizer:
             </label>
             """
 
-        # Build timeline components if scrollable
+        # Build timeline components
         timeline_import = ""
         timeline_init = ""
         timeline_plugin_url = "https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/timeline.esm.js"
 
-        if is_scrollable:
-            # Check if timeline_config is available (it should happen in init, but safe fallback)
-            timeline_config = getattr(self, "timeline_config", None) or TimelineConfig()
-            if isinstance(timeline_config, dict):
-                timeline_config: TimelineConfig = _dataclass_from_dict(TimelineConfig, timeline_config)
+        # Always enable timeline (works with both scrollable and non-scrollable waveforms)
+        timeline_config = getattr(self, "timeline_config", None) or TimelineConfig()
+        if isinstance(timeline_config, dict):
+            timeline_config: TimelineConfig = _dataclass_from_dict(TimelineConfig, timeline_config)
 
-            timeline_js_dict = timeline_config.to_js_dict()
+        timeline_js_dict = timeline_config.to_js_dict()
 
-            # Don't specify a container - let the timeline plugin insert itself
-            # This way it will be inside the same scrolling wrapper as the waveform
-            timeline_js = self._python_dict_to_js_object(timeline_js_dict)
+        # Don't specify a container - let the timeline plugin insert itself
+        # This way it will be inside the same scrolling wrapper as the waveform (if scrollable)
+        timeline_js = self._python_dict_to_js_object(timeline_js_dict)
 
-            timeline_import = f"import Timeline from '{timeline_plugin_url}';"
-            timeline_init = f"ws.registerPlugin(Timeline.create({timeline_js}));"
+        timeline_import = f"import Timeline from '{timeline_plugin_url}';"
+        timeline_init = f"ws.registerPlugin(Timeline.create({timeline_js}));"
 
         # Build hover plugin configuration
         hover_import = "import Hover from 'https://cdn.jsdelivr.net/npm/wavesurfer.js@7/dist/plugins/hover.esm.js';"
