@@ -14,9 +14,10 @@ time-aligned segments with identifiers (e.g., word IDs, segment IDs).
 """
 
 from dataclasses import dataclass
-from typing import Any, Union
+from typing import Union
 
 from wavesurfer_jupyter.config import RegionConfig
+from wavesurfer_jupyter.validators import validate_region_boundaries, validate_region_id
 
 
 @dataclass
@@ -43,49 +44,7 @@ class SimpleRegion:
     id_: str
 
 
-def validate_region_boundaries(start: float, end: float, id_: str) -> None:
-    """Validate region timing boundaries.
-
-    Args:
-        start (float): Start time in seconds.
-        end (float): End time in seconds.
-        id_ (str): Region identifier (for error messages).
-
-    Raises:
-        ValueError: If boundaries are invalid.
-
-    Note:
-        - Start time must be >= 0
-        - End time must be >= start time
-        - Zero-duration regions (start == end) are allowed
-    """
-    if start < 0:
-        raise ValueError(f"Region '{id_}' has negative start time: {start}")
-
-    if end < start:
-        raise ValueError(f"Region '{id_}' has end time before start time: start={start}, end={end}")
-
-
-def validate_region_id(id_: Any) -> str:
-    """Validate and convert region identifier to string.
-
-    Args:
-        id_: Region identifier (will be converted to string).
-
-    Returns:
-        str: String representation of the identifier.
-
-    Raises:
-        ValueError: If id_ is None or empty string.
-    """
-    if id_ is None:
-        raise ValueError("Region id_ cannot be None")
-
-    id_str = str(id_)
-    if not id_str:
-        raise ValueError("Region id_ cannot be empty string")
-
-    return id_str
+# Note: validate_region_boundaries and validate_region_id are now imported from validators module
 
 
 def normalize_regions(

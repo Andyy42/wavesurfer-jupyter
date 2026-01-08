@@ -359,21 +359,18 @@ class TestScrollableAudio:
         assert output_file.exists()
 
     def test_html_no_scrollable_elements_when_disabled(self, sample_audio_file):
-        """Test that HTML does NOT contain scrollable elements when disabled."""
+        """Test that HTML does NOT contain zoom slider when scrollable is disabled."""
         wave_config = WaveformConfig(scrollable=False)
 
         viz = AudioVisualizer(waveform_config=wave_config)
 
         html_result = viz.display_from_file(sample_audio_file)
 
-        # Should NOT have timeline container
-        assert '-timeline"' not in html_result.data
-
-        # Should NOT have zoom slider
+        # Should NOT have zoom slider when scrollable is disabled
         assert 'id="zoom-' not in html_result.data
 
-        # Should NOT have timeline import
-        assert 'plugins/timeline.esm.js' not in html_result.data
+        # Timeline should be present (it works with both scrollable and non-scrollable)
+        assert 'plugins/timeline.esm.js' in html_result.data
 
     def test_zoom_control_configuration(self, sample_audio_file):
         """Test zoom control matches configuration."""

@@ -70,47 +70,68 @@ except ImportError:
 T = TypeVar("T")
 
 
-# Source - https://stackoverflow.com/a
-# Posted by gatopeich, modified by community. See post 'Timeline' for change history
-# Retrieved 2025-12-12, License - CC BY-SA 4.0
 def _dataclass_from_dict(klass: type[T], d: Any) -> T:
-    """Convert dictionary to dataclass instance recursively.
+    """Convert dictionary to dataclass instance.
+
+    Simple conversion that filters dictionary keys to only include valid dataclass fields.
+    This is sufficient for the simple, non-nested dataclass configs used in this package.
 
     Args:
         klass: The dataclass type to instantiate.
-        d: Dictionary with configuration values.
+        d: Dictionary with configuration values, or existing instance, or list.
 
     Returns:
         Instance of klass populated with values from d.
-    """
-    if isinstance(d, list):
-        # Handle List[SomeType] by extracting the inner type
-        if hasattr(klass, "__args__"):
-            (inner,) = klass.__args__  # type: ignore[attr-defined]
-            return [_dataclass_from_dict(inner, i) for i in d]  # type: ignore[return-value]
-        else:
-            return d  # type: ignore[return-value]
 
+    Note:
+        For list inputs, recursively converts each element.
+        For non-dict/non-list inputs, returns as-is.
+    """
+    # Handle list inputs (for regions config)
+    if isinstance(d, list):
+        if hasattr(klass, "__args__"):
+            # Extract inner type from List[T]
+            inner_type = klass.__args__[0]  # type: ignore[attr-defined]
+            return [_dataclass_from_dict(inner_type, item) for item in d]  # type: ignore[return-value]
+        return d  # type: ignore[return-value]
+
+    # Handle non-dict inputs (already converted or primitives)
+    if not isinstance(d, dict):
+        return d  # type: ignore[return-value]
+
+    # Convert dict to dataclass
     try:
+        # Get valid field names for this dataclass
+        valid_fields = {f.name for f in dataclasses.fields(klass)}  # type: ignore[arg-type]
+
+        # Filter to only include valid fields
+        filtered = {k: v for k, v in d.items() if k in valid_fields}
+
+        # Recursively handle nested dataclasses if needed
         fieldtypes = {f.name: f.type for f in dataclasses.fields(klass)}  # type: ignore[arg-type]
-        converted: dict[str, Any] = {}
-        for field_name in d:
-            if field_name in fieldtypes:
-                field_type = fieldtypes[field_name]
-                # Handle Optional[List[Type]]
-                if hasattr(field_type, "__origin__"):
-                    if field_type.__origin__ is Union:  # type: ignore[attr-defined]
-                        # Optional[X] is Union[X, None], get the non-None type
-                        none_type = type(None)
-                        inner_types = [t for t in field_type.__args__ if t is not none_type]  # type: ignore[attr-defined]
-                        if inner_types:
-                            field_type = inner_types[0]
-                converted[field_name] = _dataclass_from_dict(field_type, d[field_name])  # type: ignore[arg-type]
+        converted = {}
+        for key, value in filtered.items():
+            field_type = fieldtypes[key]
+            # Handle Optional[List[Type]] - check if field type has list origin
+            if hasattr(field_type, "__origin__"):
+                # Unwrap Optional to get the actual type
+                if hasattr(field_type, "__args__"):
+                    args = field_type.__args__
+                    # Filter out NoneType for Optional
+                    non_none_args = [arg for arg in args if arg is not type(None)]
+                    if non_none_args:
+                        field_type = non_none_args[0]
+
+            # Recursively convert if value is dict or list
+            if isinstance(value, (dict, list)) and dataclasses.is_dataclass(field_type):
+                converted[key] = _dataclass_from_dict(field_type, value)
             else:
-                converted[field_name] = d[field_name]
+                converted[key] = value
+
         return klass(**converted)  # type: ignore[return-value]
     except (TypeError, AttributeError, KeyError):
-        return d  # type: ignore[return-value]  # Not a dataclass field
+        # If conversion fails, return input as-is
+        return d  # type: ignore[return-value]
 
 
 class AudioVisualizer:
@@ -138,6 +159,9 @@ class AudioVisualizer:
         viz.display_from_file('audio.wav')
     """
 
+    # Maximum zoom level in pixels per second (prevents browser performance issues)
+    _MAX_ZOOM_PX_PER_SEC = 1000
+
     # MIME type mappings
     _MIME_TYPES = {
         ".mp3": "audio/mpeg",
@@ -164,65 +188,75 @@ class AudioVisualizer:
     # fmt: on
 
     @staticmethod
-    def _init_config(config: Union[T, dict, list, None], config_class: type[T], allow_list: bool = False) -> T:
+    def _init_config(
+        config: Union[T, dict, list, None],
+        config_class: type[T],
+        allow_list: bool = False,
+        list_wrapper_field: Optional[str] = None,
+        allow_none: bool = False
+    ) -> Optional[T]:
         """Initialize a configuration object from various input types.
+
+        Unified configuration initialization that handles all config types consistently.
 
         Args:
             config: Configuration input (None, config_class instance, dict, or list).
             config_class: The configuration class to instantiate.
-            allow_list: Whether to allow list input (for regions). Default: False.
+            allow_list: Whether to allow list input. Default: False.
+            list_wrapper_field: Field name to use when wrapping a list (e.g., 'regions', 'plots').
+                If None and allow_list=True, uses 'regions' for backward compatibility.
+            allow_none: Whether to return None for None input. Default: False (creates default instance).
 
         Returns:
-            Instance of config_class.
+            Instance of config_class, or None if allow_none=True and config is None.
 
         Raises:
             TypeError: If config type is invalid.
+
+        Example::
+
+            # Default config (creates instance with defaults)
+            cfg = _init_config(None, WaveformConfig)
+
+            # Allow None return
+            cfg = _init_config(None, CustomPlotsConfig, allow_none=True)  # Returns None
+
+            # List input for regions
+            cfg = _init_config([region1, region2], RegionsPluginConfig, allow_list=True, list_wrapper_field='regions')
+
+            # List input for custom plots
+            cfg = _init_config([plot1, plot2], CustomPlotsConfig, allow_list=True, list_wrapper_field='plots')
         """
+        # Handle None input
         if config is None:
-            return config_class()
+            return None if allow_none else config_class()
+
+        # Already correct type - pass through
         if isinstance(config, config_class):
             return config
+
+        # Convert dict to dataclass
         if isinstance(config, dict):
             return _dataclass_from_dict(config_class, config)
-        if allow_list and isinstance(config, list):
-            return RegionsPluginConfig(regions=config)  # type: ignore[return-value]
 
+        # Handle list input
+        if isinstance(config, list):
+            if not allow_list:
+                config_name = config_class.__name__
+                raise TypeError(f"{config_name} does not support list input")
+
+            # Determine the field name to wrap the list
+            field_name = list_wrapper_field or 'regions'  # Default for backward compatibility
+            return config_class(**{field_name: config})  # type: ignore[return-value]
+
+        # Invalid type
         config_name = config_class.__name__
         valid_types = f"{config_name} instance or dict"
         if allow_list:
-            valid_types += f" or list of {RegionConfig.__name__}"
-        raise TypeError(f"{config_name.replace('Config', '').lower()}_config must be {valid_types}")
-
-    @staticmethod
-    def _init_config_custom_plots(
-        config: Union[CustomPlotsConfig, dict, list[CustomPlotConfig], None]
-    ) -> Optional[CustomPlotsConfig]:
-        """Initialize custom plots configuration from various input types.
-
-        Args:
-            config: Configuration input (None, CustomPlotsConfig, dict, or list).
-
-        Returns:
-            CustomPlotsConfig instance or None.
-
-        Raises:
-            TypeError: If config type is invalid.
-        """
-        if config is None:
-            return None
-
-        if isinstance(config, CustomPlotsConfig):
-            return config
-
-        if isinstance(config, list):
-            # List of CustomPlotConfig objects
-            return CustomPlotsConfig(plots=config)
-
-        if isinstance(config, dict):
-            return _dataclass_from_dict(CustomPlotsConfig, config)
-
+            item_type = list_wrapper_field or "items"
+            valid_types += f" or list of {item_type}"
         raise TypeError(
-            "custom_plots_config must be CustomPlotsConfig instance, dict, or list of CustomPlotConfig"
+            f"{config_name.replace('Config', '').lower()}_config must be {valid_types}"
         )
 
     def __init__(
@@ -283,10 +317,14 @@ class AudioVisualizer:
         """
         self.spectrogram_config = self._init_config(spectrogram_config, SpectrogramConfig)
         self.waveform_config = self._init_config(waveform_config, WaveformConfig)
-        self.regions_config = self._init_config(regions_config, RegionsPluginConfig, allow_list=True)
+        self.regions_config = self._init_config(
+            regions_config, RegionsPluginConfig, allow_list=True, list_wrapper_field='regions'
+        )
         self.timeline_config = self._init_config(timeline_config, TimelineConfig)
         self.hover_config = self._init_config(hover_config, HoverConfig)
-        self.custom_plots_config = self._init_config_custom_plots(custom_plots_config)
+        self.custom_plots_config = self._init_config(
+            custom_plots_config, CustomPlotsConfig, allow_list=True, list_wrapper_field='plots', allow_none=True
+        )
 
     def display_from_file(self, audio_path: Union[str, Path]) -> HTML:
         """Display waveform and spectrogram from an audio file.
@@ -306,11 +344,28 @@ class AudioVisualizer:
 
             viz = AudioVisualizer()
             viz.display_from_file('speech.wav')
+
+        Note:
+            Large audio files (>10 MB) will trigger a warning, as embedding them as base64
+            in HTML can cause browser performance issues. For production use with large files,
+            consider hosting audio on a separate server.
         """
         audio_path = Path(audio_path)
 
         if not audio_path.exists():
             raise FileNotFoundError(f"Audio file not found: {audio_path}")
+
+        # Check file size and warn for large files
+        file_size_mb = audio_path.stat().st_size / (1024 * 1024)
+        if file_size_mb > 10:
+            import warnings
+            warnings.warn(
+                f"Audio file is {file_size_mb:.1f} MB. Large files embedded as base64 in HTML "
+                f"may cause browser performance issues. For production use, consider hosting "
+                f"audio files on a separate server instead of embedding them.",
+                UserWarning,
+                stacklevel=2
+            )
 
         mime_type = self._get_mime_type(audio_path)
 
@@ -494,14 +549,42 @@ class AudioVisualizer:
 
         return buffer.read()
 
-    def _python_dict_to_js_object(self, config: dict) -> str:
-        """Convert Python dictionary to JavaScript object notation."""
-        js_str = str(config)
-        js_str = js_str.replace("'", '"')
-        js_str = js_str.replace("True", "true")
-        js_str = js_str.replace("False", "false")
-        js_str = js_str.replace("None", "null")
-        return js_str
+    def _build_waveform_config_dict(self, sample_rate: Optional[int], is_scrollable: bool) -> dict:
+        """Build waveform configuration dictionary for JavaScript.
+
+        Args:
+            sample_rate: Optional sample rate to add to config.
+            is_scrollable: Whether scrollable mode is enabled.
+
+        Returns:
+            Dictionary with waveform configuration.
+        """
+        waveform_js_dict = self.waveform_config.to_js_dict()
+
+        # Handle scrollable specific settings
+        if is_scrollable:
+            # If zoom_level is set, override minPxPerSec for initial zoom
+            current_zoom = self.waveform_config.zoom_level or self.waveform_config.min_px_per_sec
+            waveform_js_dict["minPxPerSec"] = current_zoom
+            waveform_js_dict["autoScroll"] = self.waveform_config.auto_scroll
+
+        # Add sample rate if provided
+        if sample_rate:
+            waveform_js_dict["sampleRate"] = sample_rate
+
+        return waveform_js_dict
+
+    def _format_js_value(self, value) -> str:
+        """Format a Python value for JavaScript."""
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        elif isinstance(value, str):
+            return f"'{value}'"
+        elif value is None:
+            return "null"
+        else:
+            return str(value)
+
 
     def _render_visualization(
         self,
@@ -550,7 +633,7 @@ class AudioVisualizer:
             waveform_js_dict["sampleRate"] = sample_rate
 
         # Convert to JS object strings
-        spectrogram_js = self._python_dict_to_js_object(spectrogram_js_dict)
+        spectrogram_js = json.dumps(spectrogram_js_dict)
 
         # Format waveform config entries for inline JavaScript
         waveform_entries: str = ",".join([f"{k}: {self._format_js_value(v)}" for k, v in waveform_js_dict.items()])
@@ -571,7 +654,7 @@ class AudioVisualizer:
 
             # Get regions plugin config (without the regions themselves)
             regions_plugin_dict = self.regions_config.to_js_dict()
-            regions_plugin_config_js = self._python_dict_to_js_object(regions_plugin_dict)
+            regions_plugin_config_js = json.dumps(regions_plugin_dict)
 
         # Build regions import and plugin registration if needed
         regions_import = ""
@@ -702,7 +785,7 @@ class AudioVisualizer:
 
         # Don't specify a container - let the timeline plugin insert itself
         # This way it will be inside the same scrolling wrapper as the waveform (if scrollable)
-        timeline_js = self._python_dict_to_js_object(timeline_js_dict)
+        timeline_js = json.dumps(timeline_js_dict)
 
         timeline_import = f"import Timeline from '{timeline_plugin_url}';"
         timeline_init = f"ws.registerPlugin(Timeline.create({timeline_js}));"
@@ -715,16 +798,18 @@ class AudioVisualizer:
 
         hover_js_dict = hover_config.to_js_dict()
         # Add formatTimeCallback to show milliseconds
-        hover_js_dict_str = self._python_dict_to_js_object(hover_js_dict)
-        # Remove the closing brace to add formatTimeCallback
-        hover_js_dict_str = hover_js_dict_str.rstrip("}")
-        hover_js = (
-            f"{hover_js_dict_str}, formatTimeCallback: (seconds) => {{"
+        # We need to manually construct this because formatTimeCallback is a function
+        hover_params = []
+        for key, value in hover_js_dict.items():
+            hover_params.append(f"{key}: {json.dumps(value)}")
+        hover_params.append(
+            "formatTimeCallback: (seconds) => {"
             + "const s = Math.floor(seconds);"
             + "const ms = Math.floor((seconds - s) * 1000);"
             + "return `${s}s ${ms}ms`;"
-            + "}}"
+            + "}"
         )
+        hover_js = "{" + ", ".join(hover_params) + "}"
         hover_init = f"ws.registerPlugin(Hover.create({hover_js}));"
 
         # Build zoom control if scrollable
@@ -1188,7 +1273,48 @@ def display_audio_array(
     display(html_obj)
     return html_obj
 
-## Display audio with .lab file format (audacity)
+def _merge_regions_config(
+    base_config: Optional[Union[RegionsPluginConfig, dict]],
+    new_regions: list[RegionConfig]
+) -> RegionsPluginConfig:
+    """Merge new regions with existing regions configuration.
+
+    Args:
+        base_config: Existing regions configuration (or None).
+        new_regions: New regions to add.
+
+    Returns:
+        RegionsPluginConfig with merged regions.
+
+    Raises:
+        TypeError: If base_config is not the correct type.
+    """
+    if base_config is None:
+        return RegionsPluginConfig(regions=new_regions)
+
+    if isinstance(base_config, RegionsPluginConfig):
+        # Merge regions
+        existing_regions = base_config.regions or []
+        return RegionsPluginConfig(
+            regions=existing_regions + new_regions,
+            min_length=base_config.min_length,
+            max_length=base_config.max_length,
+            drag_selection=base_config.drag_selection,
+        )
+
+    if isinstance(base_config, dict):
+        # Convert dict and merge
+        converted: RegionsPluginConfig = _dataclass_from_dict(RegionsPluginConfig, base_config)
+        existing_regions = converted.regions or []
+        return RegionsPluginConfig(
+            regions=existing_regions + new_regions,
+            min_length=converted.min_length,
+            max_length=converted.max_length,
+            drag_selection=converted.drag_selection,
+        )
+
+    raise TypeError("regions_config must be RegionsPluginConfig instance or dict")
+
 
 def display_audio_with_ctm(
     audio_path: Union[str, Path],
@@ -1243,29 +1369,7 @@ def display_audio_with_ctm(
     ctm_regions = parse_ctm(ctm_path, file_id=file_id, confidence_threshold=confidence_threshold)
 
     # Merge with existing regions if provided
-    if regions_config is None:
-        final_regions_config = RegionsPluginConfig(regions=ctm_regions)
-    elif isinstance(regions_config, RegionsPluginConfig):
-        # Merge regions
-        existing_regions = regions_config.regions or []
-        final_regions_config = RegionsPluginConfig(
-            regions=existing_regions + ctm_regions,
-            min_length=regions_config.min_length,
-            max_length=regions_config.max_length,
-            drag_selection=regions_config.drag_selection,
-        )
-    elif isinstance(regions_config, dict):
-        # Convert dict and merge
-        base_config: RegionsPluginConfig = _dataclass_from_dict(RegionsPluginConfig, regions_config)
-        existing_regions = base_config.regions or []
-        final_regions_config = RegionsPluginConfig(
-            regions=existing_regions + ctm_regions,
-            min_length=base_config.min_length,
-            max_length=base_config.max_length,
-            drag_selection=base_config.drag_selection,
-        )
-    else:
-        raise TypeError("regions_config must be RegionsPluginConfig instance or dict")
+    final_regions_config = _merge_regions_config(regions_config, ctm_regions)
 
     # Display with regions
     return display_audio_file(
@@ -1350,29 +1454,7 @@ def display_audio_with_json(
     )
 
     # Merge with existing regions if provided
-    if regions_config is None:
-        final_regions_config = RegionsPluginConfig(regions=json_regions)
-    elif isinstance(regions_config, RegionsPluginConfig):
-        # Merge regions
-        existing_regions = regions_config.regions or []
-        final_regions_config = RegionsPluginConfig(
-            regions=existing_regions + json_regions,
-            min_length=regions_config.min_length,
-            max_length=regions_config.max_length,
-            drag_selection=regions_config.drag_selection,
-        )
-    elif isinstance(regions_config, dict):
-        # Convert dict and merge
-        base_config: RegionsPluginConfig = _dataclass_from_dict(RegionsPluginConfig, regions_config)
-        existing_regions = base_config.regions or []
-        final_regions_config = RegionsPluginConfig(
-            regions=existing_regions + json_regions,
-            min_length=base_config.min_length,
-            max_length=base_config.max_length,
-            drag_selection=base_config.drag_selection,
-        )
-    else:
-        raise TypeError("regions_config must be RegionsPluginConfig instance or dict")
+    final_regions_config = _merge_regions_config(regions_config, json_regions)
 
     # Display with regions
     return display_audio_file(

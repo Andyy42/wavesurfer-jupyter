@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 from wavesurfer_jupyter.config import RegionConfig
+from wavesurfer_jupyter.validators import validate_ctm_line, validate_file_exists, validate_json_segment
 
 
 def parse_ctm(
@@ -47,9 +48,7 @@ def parse_ctm(
         - Confidence scores are optional in CTM format
     """
     ctm_path = Path(ctm_path)
-
-    if not ctm_path.exists():
-        raise FileNotFoundError(f"CTM file not found: {ctm_path}")
+    validate_file_exists(ctm_path, "CTM file")
 
     regions = []
 
@@ -61,28 +60,9 @@ def parse_ctm(
                 if not line or line.startswith('#') or line.startswith(';'):
                     continue
 
-                # Parse CTM line
+                # Parse and validate CTM line
                 parts = line.split()
-                if len(parts) < 5:
-                    raise ValueError(
-                        f"Invalid CTM format at line {line_num}: "
-                        f"Expected at least 5 fields, got {len(parts)}"
-                    )
-
-                entry_file_id = parts[0]
-                # channel = parts[1]  # Not currently used
-                start_time = float(parts[2])
-                duration = float(parts[3])
-                word = parts[4]
-
-                # Optional confidence score
-                confidence = None
-                if len(parts) >= 6:
-                    try:
-                        confidence = float(parts[5])
-                    except ValueError:
-                        # Confidence field exists but is not a number
-                        pass
+                entry_file_id, start_time, duration, word, confidence = validate_ctm_line(parts, line_num)
 
                 # Filter by file_id if specified
                 if file_id is not None and entry_file_id != file_id:
@@ -106,8 +86,10 @@ def parse_ctm(
                 )
                 regions.append(region)
 
-    except (OSError, ValueError) as e:
-        raise ValueError(f"Error parsing CTM file: {e}")
+    except ValueError:
+        raise
+    except OSError as e:
+        raise OSError(f"Cannot read CTM file '{ctm_path}': {e}") from e
 
     return regions
 
@@ -174,14 +156,13 @@ def parse_json_transcript(
     else:
         # File path
         json_path = Path(json_path)
-        if not json_path.exists():
-            raise FileNotFoundError(f"JSON file not found: {json_path}")
+        validate_file_exists(json_path, "JSON file")
 
         try:
             with open(json_path, encoding='utf-8') as f:
                 data = json.load(f)
         except json.JSONDecodeError as e:
-            raise ValueError(f"Invalid JSON file: {e}")
+            raise ValueError(f"Invalid JSON file: {e}") from e
 
     # Find the segments array
     segments = None
@@ -222,24 +203,8 @@ def parse_json_transcript(
     # Parse segments into regions
     regions = []
     for idx, segment in enumerate(segments):
-        if not isinstance(segment, dict):
-            raise ValueError(f"Segment {idx} must be a dict, got {type(segment).__name__}")
-
-        # Extract required fields
-        try:
-            start = float(segment[start_key])
-            end = float(segment[end_key])
-            text = str(segment[text_key])
-        except KeyError as e:
-            raise ValueError(f"Segment {idx} missing required key: {e}")
-        except (ValueError, TypeError) as e:
-            raise ValueError(f"Segment {idx} has invalid value: {e}")
-
-        # Validate timing
-        if start < 0:
-            raise ValueError(f"Segment {idx} has negative start time: {start}")
-        if end < start:
-            raise ValueError(f"Segment {idx} has end time before start time: {start} > {end}")
+        # Validate and extract segment data
+        start, end, text = validate_json_segment(segment, idx, start_key, end_key, text_key)
 
         # HTML-escape the text to prevent XSS
         sanitized_text = html.escape(text)
